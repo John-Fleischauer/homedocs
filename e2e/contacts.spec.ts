@@ -20,7 +20,10 @@ test("the list of what contacts do can be edited, and typed trades join it", asy
   await expect(page.getByRole("heading", { name: "Trades" })).toBeVisible();
   await page.getByRole("button", { name: "Remove HOA" }).click();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved");
+  // Next's dev overlay has its own role=status ("Rendering..."); pick ours.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Saved" }),
+  ).toBeVisible();
 
   await page.goto("/contacts/new");
   await expect(page.getByText("HOA", { exact: true })).toHaveCount(0);
