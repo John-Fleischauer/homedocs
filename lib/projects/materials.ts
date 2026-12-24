@@ -725,7 +725,7 @@ export async function copySeriesLineToProject(
             eq(projectSeriesItems.seriesId, project.seriesId),
           ),
         );
-      if (!source) throw new NotFoundError("to-do");
+      if (!source) throw new NotFoundError("step");
       await copyItems(tx, scope, actor, [source], projectId);
     }
     await touchOwner(tx, { projectId }, actor);

@@ -400,7 +400,7 @@ export async function updateSeriesItem(
       .select()
       .from(projectSeriesItems)
       .where(liveIn(projectSeriesItems, scope.propertyId, id));
-    if (!current) throw new NotFoundError("to-do");
+    if (!current) throw new NotFoundError("step");
     const patch: Partial<typeof projectSeriesItems.$inferSelect> = {};
     if (input.text !== undefined)
       patch.text = requireText(input.text, "Say what needs doing.", 500);
@@ -434,7 +434,7 @@ export async function removeSeriesItem(
       .select()
       .from(projectSeriesItems)
       .where(liveIn(projectSeriesItems, scope.propertyId, id));
-    if (!current) throw new NotFoundError("to-do");
+    if (!current) throw new NotFoundError("step");
     await softDelete(tx, projectSeriesItems, "series_item", scope, id, actor);
     await touchOwner(tx, { seriesId: current.seriesId }, actor);
   });
