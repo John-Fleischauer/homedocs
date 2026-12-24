@@ -83,6 +83,9 @@ export const projectPriority = pgEnum("project_priority", [
   "normal",
   "high",
 ]);
+export const season = pgEnum("season", ["spring", "summer", "fall", "winter"]);
+export const repeatUnit = pgEnum("repeat_unit", ["week", "month", "year"]);
+export const remindWhen = pgEnum("remind_when", ["never", "due", "ahead"]);
 export const quoteStatus = pgEnum("quote_status", [
   "pending",
   "accepted",
@@ -462,6 +465,13 @@ export const contactTrades = pgTable(
 
 // ─── projects ────────────────────────────────────────────────────────────────
 
+/** One fact about the house a finished job changed, and what it was before. */
+export type HouseChange = { what: string; was: string; now: string };
+
+/**
+ * A job: anything done or to do around the house, from a bulb changed today to
+ * a kitchen remodel. (The table keeps its first name.)
+ */
 export const projects = pgTable(
   "projects",
   {
@@ -472,6 +482,20 @@ export const projects = pgTable(
     priority: projectPriority("priority").notNull().default("normal"),
     targetDate: date("target_date"),
     summary: text("summary").notNull().default(""),
+    /** The day it was finished; set exactly when status is done. */
+    doneOn: date("done_on"),
+    /** What it came to in the end. Null while it isn't known. */
+    cost: numeric("cost", { precision: 12, scale: 2 }),
+    budget: numeric("budget", { precision: 12, scale: 2 }),
+    /** The lesson for next time: "we needed 3 more bags". */
+    nextTime: text("next_time").notNull().default(""),
+    /** When to bring that lesson up. */
+    remindAfter: date("remind_after"),
+    /** What finishing it changed about the house: "Walls: Oat Linen → Sea Glass". */
+    houseChanges: jsonb("house_changes")
+      .$type<HouseChange[]>()
+      .notNull()
+      .default([]),
     /** The recurring job this is one round of: "Back yard pine straw". */
     seriesId: uuid("series_id").references((): AnyPgColumn => projectSeries.id),
     /** Who is doing it. Starts as the series' usual contact. */
@@ -482,6 +506,12 @@ export const projects = pgTable(
   (t) => [
     index("projects_property").on(t.propertyId, t.status),
     index("projects_series").on(t.seriesId),
+    index("projects_done").on(t.propertyId, t.doneOn),
+    index("projects_contact").on(t.contactId),
+    check(
+      "projects_done_has_day",
+      sql`(${t.status} = 'done') = (${t.doneOn} is not null)`,
+    ),
     index("projects_search").using("gin", t.searchDoc),
   ],
 );
@@ -496,7 +526,26 @@ export const projectSpaces = pgTable(
       .notNull()
       .references(() => spaces.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.spaceId] })],
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.spaceId] }),
+    index("project_spaces_space").on(t.spaceId),
+  ],
+);
+
+export const projectFixtures = pgTable(
+  "project_fixtures",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    fixtureId: uuid("fixture_id")
+      .notNull()
+      .references(() => fixtures.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.fixtureId] }),
+    index("project_fixtures_fixture").on(t.fixtureId),
+  ],
 );
 
 export const quotes = pgTable(
@@ -557,10 +606,31 @@ export const projectSeries = pgTable(
     /** Shown on every project in the series, never copied, so it cannot drift. */
     howTo: text("how_to").notNull().default(""),
     contactId: uuid("contact_id").references(() => contacts.id),
+    /** The fixture it looks after: the furnace, for "Replace Filter". */
+    fixtureId: uuid("fixture_id").references(() => fixtures.id),
+    /** When it usually happens: in a season, or every so often. Neither is fine. */
+    season: season("season"),
+    everyCount: integer("every_count"),
+    everyUnit: repeatUnit("every_unit"),
+    /** Off unless someone turns it on, and never before its date. */
+    remind: remindWhen("remind").notNull().default("never"),
+    /** With "ahead": how many days before it is due. */
+    remindDays: integer("remind_days").notNull().default(14),
+    /** "Later" on Home: quiet until this day. */
+    snoozedUntil: date("snoozed_until"),
     searchDoc: tsvector("search_doc"),
     ...authored,
   },
   (t) => [
+    check(
+      "project_series_every_whole",
+      sql`(${t.everyCount} is null) = (${t.everyUnit} is null)`,
+    ),
+    check(
+      "project_series_one_rhythm",
+      sql`${t.season} is null or ${t.everyCount} is null`,
+    ),
+    index("project_series_fixture").on(t.fixtureId),
     index("project_series_property").on(t.propertyId),
     index("project_series_search").using("gin", t.searchDoc),
   ],
@@ -615,6 +685,9 @@ export const materials = pgTable(
     spaceId: uuid("space_id").references(() => spaces.id),
     /** "around the stairs", "1 roll covers about 50 sq ft". */
     notes: text("notes").notNull().default(""),
+    /** On a job: what this line cost, and whether it is in the house yet. */
+    cost: numeric("cost", { precision: 12, scale: 2 }),
+    bought: boolean("bought").notNull().default(false),
     /** On a project: the series line it was copied from. */
     seriesMaterialId: uuid("series_material_id").references(
       (): AnyPgColumn => materials.id,
@@ -641,7 +714,12 @@ export const materials = pgTable(
 
 // ─── notes (logs) ────────────────────────────────────────────────────────────
 
-/** "Note": a dated record of something that happened, with a "next time" lesson. */
+/**
+ * "Update": a dated entry on a job. Until migration 0011 an entry could stand
+ * alone; each of those became a done job with the same id, and its row stays
+ * here, marked `moved_to_job_id`, so nothing written before is lost. Every read
+ * leaves the marked rows out.
+ */
 export const logs = pgTable(
   "logs",
   {
@@ -664,6 +742,10 @@ export const logs = pgTable(
     nextTime: text("next_time").notNull().default(""),
     /** When "next time" is: shown on Home within ±30 days of this date. */
     remindAfter: date("remind_after"),
+    /** Set on an entry that became a job (see above): never shown again. */
+    movedToJobId: uuid("moved_to_job_id").references(
+      (): AnyPgColumn => projects.id,
+    ),
     searchDoc: tsvector("search_doc"),
     ...authored,
   },

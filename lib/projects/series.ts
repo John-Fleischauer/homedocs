@@ -1,8 +1,11 @@
 /*
- * Series: a job done again and again — pine straw in the back yard every
- * spring.
+ * Upkeep: a job done again and again — pine straw in the back yard every
+ * spring, the furnace filter every three months. It belongs to the house, with
+ * the fixture or places it looks after. (Tables, this module and the MCP tools
+ * keep the older name, series.) When it is due, and whether it says so, is
+ * lib/projects/upkeep.ts.
  *
- * A series holds what each new round starts from: the places, the checklist,
+ * It holds what each new round starts from: the places, the checklist,
  * the materials, and who usually does it. Starting a project from it copies
  * those (see `startFromSeries`), each copy linked back to its source so the
  * project can show what it changed (lib/projects/materials.ts). The "how we do
@@ -24,8 +27,10 @@ import {
 } from "../core/types";
 import {
   contacts,
+  fixtures,
   logs,
   materials,
+  projectFixtures,
   projectItems,
   projects,
   projectSeries,
@@ -34,7 +39,6 @@ import {
   projectSpaces,
   spaces,
 } from "../db/schema";
-import { listNotes } from "../notes/notes";
 import { rebuildSeries } from "../search/rebuild";
 import { localDay } from "../web/format";
 import {
@@ -46,6 +50,9 @@ import {
   touchOwner,
 } from "./materials";
 
+import { lessonsAbout, lessonsFrom, type Lesson } from "./lessons";
+import { parseRhythm, type RhythmInput } from "./upkeep";
+
 export type Series = typeof projectSeries.$inferSelect;
 
 export type SeriesInput = {
@@ -53,7 +60,8 @@ export type SeriesInput = {
   howTo?: string;
   contactId?: string | null;
   spaceIds?: string[];
-};
+  fixtureId?: string | null;
+} & RhythmInput;
 
 async function assertContact(
   exec: Executor,
@@ -67,6 +75,20 @@ async function assertContact(
     .where(liveIn(contacts, scope.propertyId, contactId));
   if (found.length === 0)
     throw new ValidationError("That contact no longer exists.");
+}
+
+async function assertFixture(
+  exec: Executor,
+  scope: PropertyScope,
+  fixtureId: string | null | undefined,
+) {
+  if (!fixtureId) return;
+  const found = await exec
+    .select({ id: fixtures.id })
+    .from(fixtures)
+    .where(liveIn(fixtures, scope.propertyId, fixtureId));
+  if (found.length === 0)
+    throw new ValidationError("That fixture no longer exists.");
 }
 
 async function setSpaces(
@@ -128,8 +150,8 @@ export async function getSeries(
     .select()
     .from(projectSeries)
     .where(liveIn(projectSeries, scope.propertyId, id));
-  if (!row) throw new NotFoundError("series");
-  const [places, items, lines, contact, rounds] = await Promise.all([
+  if (!row) throw new NotFoundError("upkeep");
+  const [places, items, lines, contact, rounds, fixture] = await Promise.all([
     exec
       .select({ id: spaces.id, name: spaces.name })
       .from(projectSeriesSpaces)
@@ -166,6 +188,8 @@ export async function getSeries(
         title: projects.title,
         status: projects.status,
         targetDate: projects.targetDate,
+        doneOn: projects.doneOn,
+        cost: projects.cost,
         createdAt: projects.createdAt,
       })
       .from(projects)
@@ -176,7 +200,22 @@ export async function getSeries(
           isNull(projects.deletedAt),
         ),
       )
-      .orderBy(desc(projects.createdAt)),
+      .orderBy(
+        // The open round first, then the newest: a round added late still sits at its own date.
+        sql`${projects.doneOn} desc nulls first`,
+        desc(projects.createdAt),
+      ),
+    row.fixtureId
+      ? exec
+          .select({
+            id: fixtures.id,
+            name: fixtures.name,
+            spaceName: spaces.name,
+          })
+          .from(fixtures)
+          .leftJoin(spaces, eq(spaces.id, fixtures.spaceId))
+          .where(liveIn(fixtures, scope.propertyId, row.fixtureId))
+      : Promise.resolve([]),
   ]);
   const used = await quantitiesByLine(
     exec,
@@ -188,6 +227,7 @@ export async function getSeries(
     items,
     materials: lines,
     contact: contact[0] ?? null,
+    fixture: fixture[0] ?? null,
     projects: rounds.map((p) => ({
       ...p,
       materials: used.filter((u) => u.projectId === p.id),
@@ -195,34 +235,13 @@ export async function getSeries(
   };
 }
 
-/** Notes from every project in the series, newest first: what past rounds learned. */
-export async function seriesNotes(
+/** What past rounds taught, newest first. */
+export async function seriesLessons(
   exec: Executor,
   scope: PropertyScope,
   seriesId: string,
 ) {
-  const ids = await exec
-    .select({ id: projects.id })
-    .from(projects)
-    .where(
-      and(
-        eq(projects.seriesId, seriesId),
-        eq(projects.propertyId, scope.propertyId),
-        isNull(projects.deletedAt),
-      ),
-    );
-  const rows = await Promise.all(
-    ids.map((p) => listNotes(exec, scope, { projectId: p.id, limit: 50 })),
-  );
-  return rows
-    .flat()
-    .sort((a, b) =>
-      a.note.happenedOn < b.note.happenedOn
-        ? 1
-        : a.note.happenedOn > b.note.happenedOn
-          ? -1
-          : 0,
-    );
+  return lessonsAbout(exec, scope, { seriesId }, 50);
 }
 
 export async function createSeries(
@@ -234,13 +253,16 @@ export async function createSeries(
   assertCanEdit(actor);
   return inTransaction(exec, async (tx) => {
     await assertContact(tx, scope, input.contactId);
+    await assertFixture(tx, scope, input.fixtureId);
     const [row] = await tx
       .insert(projectSeries)
       .values({
         propertyId: scope.propertyId,
-        title: requireText(input.title, "Give the series a name."),
+        title: requireText(input.title, "Give it a name."),
         howTo: cleanText(input.howTo),
         contactId: input.contactId || null,
+        fixtureId: input.fixtureId || null,
+        ...parseRhythm(input),
         createdBy: actor.userId,
         updatedBy: actor.userId,
       })
@@ -272,11 +294,16 @@ export async function updateSeries(
       .from(projectSeries)
       .where(liveIn(projectSeries, scope.propertyId, id))
       .for("update");
-    assertFresh("series", current, expectedUpdatedAt);
+    assertFresh("upkeep", current, expectedUpdatedAt);
     await assertContact(tx, scope, input.contactId);
-    const patch: Partial<Series> = {};
+    await assertFixture(tx, scope, input.fixtureId);
+    const patch: Partial<Series> = parseRhythm(input);
+    // A new rhythm starts clean: "later" was about the old one.
+    if (Object.keys(patch).length) patch.snoozedUntil = null;
+    if (input.fixtureId !== undefined)
+      patch.fixtureId = input.fixtureId || null;
     if (input.title !== undefined)
-      patch.title = requireText(input.title, "Give the series a name.");
+      patch.title = requireText(input.title, "Give it a name.");
     if (input.howTo !== undefined) patch.howTo = cleanText(input.howTo);
     if (input.contactId !== undefined)
       patch.contactId = input.contactId || null;
@@ -329,7 +356,7 @@ export async function addSeriesItem(
       .select({ id: projectSeries.id })
       .from(projectSeries)
       .where(liveIn(projectSeries, scope.propertyId, seriesId));
-    if (!series) throw new NotFoundError("series");
+    if (!series) throw new NotFoundError("upkeep");
     if (input.spaceId) {
       const [s] = await tx
         .select({ id: spaces.id })
@@ -415,12 +442,16 @@ export async function removeSeriesItem(
 
 // ─── rounds ──────────────────────────────────────────────────────────────────
 
-/** "Back yard pine straw 2027": this year, unless a round already has that name. */
+/**
+ * What a new round is called. One a year says which ("Pine straw 2027", or the
+ * next year if that round exists); one every few weeks is told apart by its date.
+ */
 export async function nextTitle(
   exec: Executor,
   scope: PropertyScope,
-  series: Pick<Series, "id" | "title">,
+  series: Pick<Series, "id" | "title" | "everyUnit">,
 ) {
+  if (series.everyUnit && series.everyUnit !== "year") return series.title;
   let year = Number(localDay().slice(0, 4));
   const taken = await exec
     .select({ title: projects.title })
@@ -447,16 +478,32 @@ export async function startFromSeries(
   actor: ActorContext,
   seriesId: string,
   projectId: string,
-  given: { spaceIds?: string[]; contactId?: string | null },
+  given: {
+    spaceIds?: string[];
+    fixtureIds?: string[];
+    contactId?: string | null;
+    /** A round written down after it was done: its steps and materials are too. */
+    done?: boolean;
+  },
 ) {
   const [series] = await tx
     .select()
     .from(projectSeries)
     .where(liveIn(projectSeries, scope.propertyId, seriesId));
-  if (!series) throw new ValidationError("That series no longer exists.");
+  if (!series) throw new ValidationError("That upkeep no longer exists.");
   const lines = await seriesLines(tx, seriesId);
-  await copyItems(tx, scope, actor, lines.items, projectId);
-  await copyMaterials(tx, scope, actor, lines.materials, projectId);
+  await copyItems(tx, scope, actor, lines.items, projectId, given.done);
+  await copyMaterials(tx, scope, actor, lines.materials, projectId, given.done);
+  // Starting one is the answer to "Later".
+  if (series.snoozedUntil)
+    await tx
+      .update(projectSeries)
+      .set({ snoozedUntil: null })
+      .where(eq(projectSeries.id, seriesId));
+  if (given.fixtureIds === undefined && series.fixtureId)
+    await tx
+      .insert(projectFixtures)
+      .values({ projectId, fixtureId: series.fixtureId });
   const patch: Partial<typeof projects.$inferSelect> = { seriesId };
   if (given.contactId === undefined && series.contactId)
     patch.contactId = series.contactId;
@@ -491,18 +538,23 @@ export async function createSeriesFromProject(
       .from(projects)
       .where(liveIn(projects, scope.propertyId, projectId))
       .for("update");
-    if (!project) throw new NotFoundError("project");
+    if (!project) throw new NotFoundError("job");
     if (project.seriesId)
-      throw new ValidationError("This project is already part of a series.");
+      throw new ValidationError("This job already belongs to an upkeep.");
     const places = await tx
       .select({ spaceId: projectSpaces.spaceId })
       .from(projectSpaces)
       .where(eq(projectSpaces.projectId, projectId));
+    const about = await tx
+      .select({ fixtureId: projectFixtures.fixtureId })
+      .from(projectFixtures)
+      .where(eq(projectFixtures.projectId, projectId));
     const series = await createSeries(tx, scope, actor, {
       title: project.title.replace(/\s+(19|20)\d\d$/, "") || project.title,
       howTo: project.summary,
       contactId: project.contactId,
       spaceIds: places.map((p) => p.spaceId),
+      fixtureId: about.length === 1 ? about[0]!.fixtureId : null,
     });
 
     const items = await tx
@@ -586,12 +638,12 @@ export async function createSeriesFromProject(
 
 // ─── lessons ─────────────────────────────────────────────────────────────────
 
-/** "Next time" lessons from the round before this one. */
+/** What the round before this one taught. */
 export async function lastTimeLessons(
   exec: Executor,
   scope: PropertyScope,
   project: { id: string; seriesId: string | null; createdAt: Date },
-) {
+): Promise<Lesson[]> {
   if (!project.seriesId) return [];
   const [previous] = await exec
     .select({ id: projects.id })
@@ -607,54 +659,47 @@ export async function lastTimeLessons(
     )
     .orderBy(desc(projects.createdAt))
     .limit(1);
-  if (!previous) return [];
-  const rows = await listNotes(exec, scope, {
-    projectId: previous.id,
-    limit: 50,
-  });
-  return rows.filter((r) => r.note.nextTime !== "");
+  return previous ? lessonsFrom(exec, scope, [previous.id]) : [];
 }
 
-/** "Add to Instructions": a note's lesson becomes part of the series' standing instructions. */
+/** "Add to How We Do It": a lesson becomes part of the upkeep's standing instructions. */
 export async function appendLessonToHowTo(
   exec: Executor,
   scope: PropertyScope,
   actor: ActorContext,
-  noteId: string,
+  from: { jobId: string; updateId?: string | null },
   expectedSeriesUpdatedAt?: Date,
 ) {
   assertCanEdit(actor);
   return inTransaction(exec, async (tx) => {
-    const [note] = await tx
-      .select()
-      .from(logs)
-      .where(liveIn(logs, scope.propertyId, noteId));
-    if (!note) throw new NotFoundError("note");
-    if (!note.nextTime)
-      throw new ValidationError(
-        "That log entry has no “next time” lesson to add.",
-      );
-    const [project] = note.projectId
-      ? await tx
-          .select({ seriesId: projects.seriesId })
-          .from(projects)
-          .where(liveIn(projects, scope.propertyId, note.projectId))
-      : [];
-    if (!project?.seriesId)
-      throw new ValidationError(
-        "That log entry isn’t from a project in a series.",
-      );
+    const [job] = await tx
+      .select({ seriesId: projects.seriesId, nextTime: projects.nextTime })
+      .from(projects)
+      .where(liveIn(projects, scope.propertyId, from.jobId));
+    if (!job) throw new NotFoundError("job");
+    let lesson = job.nextTime;
+    if (from.updateId) {
+      const [update] = await tx
+        .select({ nextTime: logs.nextTime, projectId: logs.projectId })
+        .from(logs)
+        .where(liveIn(logs, scope.propertyId, from.updateId));
+      if (!update || update.projectId !== from.jobId)
+        throw new NotFoundError("update");
+      lesson = update.nextTime;
+    }
+    if (!lesson)
+      throw new ValidationError("There’s no “next time” lesson to add.");
+    if (!job.seriesId)
+      throw new ValidationError("That job doesn’t belong to an upkeep.");
     const [series] = await tx
       .select()
       .from(projectSeries)
-      .where(liveIn(projectSeries, scope.propertyId, project.seriesId))
+      .where(liveIn(projectSeries, scope.propertyId, job.seriesId))
       .for("update");
-    assertFresh("series", series, expectedSeriesUpdatedAt);
-    if (series!.howTo.includes(note.nextTime))
-      throw new ValidationError("That’s already in the instructions.");
-    const howTo = series!.howTo
-      ? `${series!.howTo}\n\n${note.nextTime}`
-      : note.nextTime;
+    assertFresh("upkeep", series, expectedSeriesUpdatedAt);
+    if (series!.howTo.includes(lesson))
+      throw new ValidationError("That’s already in How We Do It.");
+    const howTo = series!.howTo ? `${series!.howTo}\n\n${lesson}` : lesson;
     const [row] = await tx
       .update(projectSeries)
       .set({ howTo, updatedAt: new Date(), updatedBy: actor.userId })
@@ -666,8 +711,35 @@ export async function appendLessonToHowTo(
       entityType: "project_series",
       entityId: series!.id,
       before: { howTo: series!.howTo },
-      after: { howTo, fromNote: noteId },
+      after: { howTo, fromJob: from.jobId },
     });
     return row!;
+  });
+}
+
+/** "Later" on Home: quiet for a week. */
+export async function snoozeSeries(
+  exec: Executor,
+  scope: PropertyScope,
+  actor: ActorContext,
+  id: string,
+  now = new Date(),
+) {
+  assertCanEdit(actor);
+  const until = localDay(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
+  return inTransaction(exec, async (tx) => {
+    const done = await tx
+      .update(projectSeries)
+      .set({ snoozedUntil: until })
+      .where(liveIn(projectSeries, scope.propertyId, id))
+      .returning({ id: projectSeries.id });
+    if (done.length === 0) throw new NotFoundError("upkeep");
+    await recordAudit(tx, actor, {
+      action: "update",
+      entityType: "project_series",
+      entityId: id,
+      after: { snoozedUntil: until },
+    });
+    return until;
   });
 }

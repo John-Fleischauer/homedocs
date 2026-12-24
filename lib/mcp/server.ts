@@ -60,12 +60,15 @@ export function createMcpServer(
         "(water & plumbing, electrical, heating…) group fixtures by what they do, with who to call; " +
         'for "where is the water shutoff" use get_system. Parts are ' +
         "reusable specs — a bulb type, a paint colour, a filter — linked to the fixtures and places " +
-        'that use them. Notes are dated records of what happened, with a "next time" lesson. ' +
-        "Contacts are the companies and people the house relies on — contractors, utilities, services — " +
-        "with trades and a preferred contact per trade. " +
-        "Projects are jobs with a status, a checklist, materials and quotes. A series is a job done again " +
-        "and again (pine straw every spring): it holds how we do it and the default checklist and materials " +
-        'each new round starts with; use get_series for "how much do we usually need". ' +
+        "that use them. Contacts are the companies and people the house relies on — contractors, " +
+        "utilities, services — with trades and a preferred contact per trade. " +
+        "Those pages say what is true of the house now. Work is separate: a project is a job, anything " +
+        "from a changed bulb (add_note records one already done) to a remodel with steps, quotes, " +
+        'materials and dated updates, and it can leave a "next time" lesson. Finishing a job can change ' +
+        "facts about the house, but only the ones the person agrees to (finish_project). " +
+        "A series is upkeep: a job done again and again (pine straw every spring), with how we do it, how " +
+        "often, and the checklist and materials each new round starts with; use get_series for " +
+        '"how much do we usually need". ' +
         'To answer "what bulb does X take", ' +
         "use find_part_for. Codes and passwords are never available here.",
     },

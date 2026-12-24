@@ -1,14 +1,16 @@
 /*
- * Projects: known maintenance and improvement jobs, tracked to done.
+ * Jobs: anything done or to do around the house. A bulb changed today and a
+ * kitchen remodel are the same record; the small one just leaves most of it
+ * empty. (Tables, modules and MCP tools keep the older name, project.)
  *
- * Deliberately light. A project has a status, the places it touches, a
- * checklist ("add 2 outlets in the garage while the electrician is here"), and
- * the quotes received for it. Accepting a quote moves the project to
- * `scheduled` and declines the others — the one piece of workflow worth
- * automating.
+ * A job has a status, the places and fixtures it is about, and only when it
+ * needs them steps, quotes, materials and updates. Accepting a quote moves the
+ * job to `scheduled` and declines the others — the one piece of workflow worth
+ * automating. What a job says about the house for good (the new paint) goes on
+ * the house when it is finished: lib/projects/finish.ts.
  *
- * A project can be one round of a series (lib/projects/series.ts), which it
- * starts from and can send changes back to.
+ * A job can be one round of an upkeep (lib/projects/series.ts), which it starts
+ * from and can send changes back to.
  */
 
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -31,6 +33,8 @@ import {
 } from "../core/types";
 import {
   contacts,
+  fixtures,
+  projectFixtures,
   projectItems,
   projects,
   projectSeries,
@@ -39,6 +43,7 @@ import {
   spaces,
 } from "../db/schema";
 import { cascadeProject, rebuildProject } from "../search/rebuild";
+import { localDay } from "../web/format";
 import { listMaterials, seriesDiff } from "./materials";
 import { lastTimeLessons, startFromSeries } from "./series";
 
@@ -64,8 +69,8 @@ export const OPEN_STATUSES: ProjectStatus[] = [
 ];
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {
-  idea: "Idea",
-  planning: "Planning",
+  idea: "Someday",
+  planning: "To Do",
   quoted: "Getting Quotes",
   scheduled: "Scheduled",
   in_progress: "In Progress",
@@ -74,7 +79,7 @@ export const STATUS_LABEL: Record<ProjectStatus, string> = {
 };
 
 export const PRIORITY_LABEL = {
-  low: "Someday",
+  low: "Low",
   normal: "Normal",
   high: "Soon",
 } as const;
@@ -98,11 +103,28 @@ export type ProjectInput = {
   priority?: string;
   targetDate?: string;
   summary?: string;
+  /** Only means something on a done job, where it defaults to today. */
+  doneOn?: string;
+  cost?: string;
+  budget?: string;
+  nextTime?: string;
+  remindAfter?: string;
   spaceIds?: string[];
+  fixtureIds?: string[];
   /** Start from this series: its checklist, materials, and (unless given) places and contact. */
   seriesId?: string | null;
   contactId?: string | null;
 };
+
+/** The day it was finished, kept in step with the status: done has one, nothing else does. */
+function doneDay(
+  next: ProjectStatus,
+  given: string | undefined,
+  current: string | null,
+): string | null {
+  if (next !== "done") return null;
+  return parseDate(given, "Date") ?? current ?? localDay();
+}
 
 async function assertContact(
   exec: Executor,
@@ -145,6 +167,36 @@ async function setSpaces(
       .values(ids.map((spaceId) => ({ projectId, spaceId })));
 }
 
+async function setFixtures(
+  tx: Executor,
+  scope: PropertyScope,
+  projectId: string,
+  fixtureIds: string[],
+) {
+  const ids = [...new Set(fixtureIds.filter(Boolean))];
+  if (ids.length) {
+    const found = await tx
+      .select({ id: fixtures.id })
+      .from(fixtures)
+      .where(
+        and(
+          inArray(fixtures.id, ids),
+          eq(fixtures.propertyId, scope.propertyId),
+          isNull(fixtures.deletedAt),
+        ),
+      );
+    if (found.length !== ids.length)
+      throw new ValidationError("One of those fixtures no longer exists.");
+  }
+  await tx
+    .delete(projectFixtures)
+    .where(eq(projectFixtures.projectId, projectId));
+  if (ids.length)
+    await tx
+      .insert(projectFixtures)
+      .values(ids.map((fixtureId) => ({ projectId, fixtureId })));
+}
+
 export async function listProjects(
   exec: Executor,
   scope: PropertyScope,
@@ -184,65 +236,88 @@ export async function getProject(
     .select()
     .from(projects)
     .where(liveIn(projects, scope.propertyId, id));
-  if (!row) throw new NotFoundError("project");
-  const [places, items, quoteRows, lines, series, contact, diff, lessons] =
-    await Promise.all([
-      exec
-        .select({ id: spaces.id, name: spaces.name })
-        .from(projectSpaces)
-        .innerJoin(spaces, eq(spaces.id, projectSpaces.spaceId))
-        .where(and(eq(projectSpaces.projectId, id), isNull(spaces.deletedAt)))
-        .orderBy(asc(spaces.name)),
-      exec
-        .select({ item: projectItems, spaceName: spaces.name })
-        .from(projectItems)
-        .leftJoin(spaces, eq(spaces.id, projectItems.spaceId))
-        .where(
-          and(eq(projectItems.projectId, id), isNull(projectItems.deletedAt)),
-        )
-        .orderBy(
-          asc(projectItems.done),
-          asc(projectItems.sort),
-          asc(projectItems.createdAt),
-        ),
-      exec
-        .select({
-          quote: quotes,
-          contactName: contacts.name,
-          contactCompany: contacts.company,
-        })
-        .from(quotes)
-        .leftJoin(contacts, eq(contacts.id, quotes.contactId))
-        .where(and(eq(quotes.projectId, id), isNull(quotes.deletedAt)))
-        .orderBy(asc(quotes.createdAt)),
-      listMaterials(exec, { projectId: id }),
-      row.seriesId
-        ? exec
-            .select({
-              id: projectSeries.id,
-              title: projectSeries.title,
-              howTo: projectSeries.howTo,
-              updatedAt: projectSeries.updatedAt,
-            })
-            .from(projectSeries)
-            .where(liveIn(projectSeries, scope.propertyId, row.seriesId))
-        : Promise.resolve([]),
-      row.contactId
-        ? exec
-            .select({
-              id: contacts.id,
-              name: contacts.name,
-              company: contacts.company,
-            })
-            .from(contacts)
-            .where(liveIn(contacts, scope.propertyId, row.contactId))
-        : Promise.resolve([]),
-      seriesDiff(exec, scope, id),
-      lastTimeLessons(exec, scope, row),
-    ]);
+  if (!row) throw new NotFoundError("job");
+  const [
+    places,
+    items,
+    quoteRows,
+    lines,
+    series,
+    contact,
+    diff,
+    lessons,
+    fixtureRows,
+  ] = await Promise.all([
+    exec
+      .select({ id: spaces.id, name: spaces.name })
+      .from(projectSpaces)
+      .innerJoin(spaces, eq(spaces.id, projectSpaces.spaceId))
+      .where(and(eq(projectSpaces.projectId, id), isNull(spaces.deletedAt)))
+      .orderBy(asc(spaces.name)),
+    exec
+      .select({ item: projectItems, spaceName: spaces.name })
+      .from(projectItems)
+      .leftJoin(spaces, eq(spaces.id, projectItems.spaceId))
+      .where(
+        and(eq(projectItems.projectId, id), isNull(projectItems.deletedAt)),
+      )
+      .orderBy(
+        asc(projectItems.done),
+        asc(projectItems.sort),
+        asc(projectItems.createdAt),
+      ),
+    exec
+      .select({
+        quote: quotes,
+        contactName: contacts.name,
+        contactCompany: contacts.company,
+      })
+      .from(quotes)
+      .leftJoin(contacts, eq(contacts.id, quotes.contactId))
+      .where(and(eq(quotes.projectId, id), isNull(quotes.deletedAt)))
+      .orderBy(asc(quotes.createdAt)),
+    listMaterials(exec, { projectId: id }),
+    row.seriesId
+      ? exec
+          .select({
+            id: projectSeries.id,
+            title: projectSeries.title,
+            howTo: projectSeries.howTo,
+            updatedAt: projectSeries.updatedAt,
+          })
+          .from(projectSeries)
+          .where(liveIn(projectSeries, scope.propertyId, row.seriesId))
+      : Promise.resolve([]),
+    row.contactId
+      ? exec
+          .select({
+            id: contacts.id,
+            name: contacts.name,
+            company: contacts.company,
+          })
+          .from(contacts)
+          .where(liveIn(contacts, scope.propertyId, row.contactId))
+      : Promise.resolve([]),
+    seriesDiff(exec, scope, id),
+    lastTimeLessons(exec, scope, row),
+    exec
+      .select({
+        id: fixtures.id,
+        name: fixtures.name,
+        notes: fixtures.notes,
+        spaceId: fixtures.spaceId,
+        spaceName: spaces.name,
+      })
+      .from(projectFixtures)
+      .innerJoin(fixtures, eq(fixtures.id, projectFixtures.fixtureId))
+      .leftJoin(spaces, eq(spaces.id, fixtures.spaceId))
+      .where(and(eq(projectFixtures.projectId, id), isNull(fixtures.deletedAt)))
+      .orderBy(asc(fixtures.name)),
+  ]);
   return {
     ...row,
     places,
+    fixtures: fixtureRows,
     items,
     quotes: quoteRows,
     materials: lines,
@@ -262,15 +337,21 @@ export async function createProject(
   assertCanEdit(actor);
   return inTransaction(exec, async (tx) => {
     await assertContact(tx, scope, input.contactId);
+    const state = status(input.status) ?? "planning";
     const [row] = await tx
       .insert(projects)
       .values({
         propertyId: scope.propertyId,
-        title: requireText(input.title, "Give the project a name."),
-        status: status(input.status) ?? "idea",
+        title: requireText(input.title, "Give the job a name."),
+        status: state,
+        doneOn: doneDay(state, input.doneOn, null),
         priority: priority(input.priority) ?? "normal",
         targetDate: parseDate(input.targetDate, "Target date"),
         summary: cleanText(input.summary),
+        cost: parseMoney(input.cost),
+        budget: parseMoney(input.budget),
+        nextTime: cleanText(input.nextTime, 2000),
+        remindAfter: parseDate(input.remindAfter, "Reminder date"),
         contactId: input.contactId || null,
         createdBy: actor.userId,
         updatedBy: actor.userId,
@@ -278,9 +359,13 @@ export async function createProject(
       .returning();
     if (input.spaceIds !== undefined || !input.seriesId)
       await setSpaces(tx, scope, row!.id, input.spaceIds ?? []);
+    if (input.fixtureIds !== undefined)
+      await setFixtures(tx, scope, row!.id, input.fixtureIds);
     if (input.seriesId) {
       await startFromSeries(tx, scope, actor, input.seriesId, row!.id, {
+        done: state === "done",
         spaceIds: input.spaceIds,
+        fixtureIds: input.fixtureIds,
         contactId: input.contactId,
       });
     }
@@ -317,23 +402,36 @@ export async function updateProject(
       .from(projects)
       .where(liveIn(projects, scope.propertyId, id))
       .for("update");
-    assertFresh("project", current, expectedUpdatedAt);
+    assertFresh("job", current, expectedUpdatedAt);
     await assertContact(tx, scope, input.contactId);
     const patch: Partial<Project> = {};
     if (input.title !== undefined)
-      patch.title = requireText(input.title, "Give the project a name.");
-    if (input.status !== undefined) patch.status = status(input.status)!;
+      patch.title = requireText(input.title, "Give the job a name.");
+    if (input.status !== undefined || input.doneOn !== undefined) {
+      patch.status = status(input.status) ?? current!.status;
+      patch.doneOn = doneDay(patch.status, input.doneOn, current!.doneOn);
+    }
     if (input.priority !== undefined)
       patch.priority = priority(input.priority)!;
     if (input.targetDate !== undefined)
       patch.targetDate = parseDate(input.targetDate, "Target date");
     if (input.summary !== undefined) patch.summary = cleanText(input.summary);
+    if (input.cost !== undefined) patch.cost = parseMoney(input.cost);
+    if (input.budget !== undefined) patch.budget = parseMoney(input.budget);
+    if (input.nextTime !== undefined)
+      patch.nextTime = cleanText(input.nextTime, 2000);
+    if (input.remindAfter !== undefined)
+      patch.remindAfter = parseDate(input.remindAfter, "Reminder date");
     if (input.contactId !== undefined)
       patch.contactId = input.contactId || null;
     const changes = diff(current!, patch);
     if (input.spaceIds !== undefined) {
       await setSpaces(tx, scope, id, input.spaceIds);
       changes.after.spaceIds = input.spaceIds;
+    }
+    if (input.fixtureIds !== undefined) {
+      await setFixtures(tx, scope, id, input.fixtureIds);
+      changes.after.fixtureIds = input.fixtureIds;
     }
     if (Object.keys(changes.after).length === 0) return current!;
     const [row] = await tx
@@ -434,7 +532,7 @@ export async function updateItem(
       .select()
       .from(projectItems)
       .where(liveIn(projectItems, scope.propertyId, id));
-    if (!current) throw new NotFoundError("to-do");
+    if (!current) throw new NotFoundError("step");
     const patch: Partial<typeof projectItems.$inferSelect> = {};
     if (input.text !== undefined)
       patch.text = requireText(input.text, "Say what needs doing.", 500);

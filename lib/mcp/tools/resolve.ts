@@ -8,7 +8,7 @@
  * candidates, so the model can ask or pick by id — never guessed.
  */
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import type { Executor, PropertyScope } from "../../core/types";
 import {
@@ -59,13 +59,13 @@ const KINDS = {
   project: {
     table: projects,
     name: projects.title,
-    label: "project",
+    label: "job",
     list: "list_projects",
   },
   series: {
     table: projectSeries,
     name: projectSeries.title,
-    label: "series",
+    label: "upkeep",
     list: "list_series",
   },
 } as const;
@@ -102,6 +102,22 @@ export async function resolveRef(
     .where(and(live, sql`lower(${name}) = lower(${value})`))
     .limit(5);
   if (exact.length === 1) return exact[0]!.id as string;
+  if (kind === "project" && exact.length > 1) {
+    // "Replaced filter" was done six times; the one still open is the one meant.
+    const open = await exec
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          inArray(
+            projects.id,
+            exact.map((e) => e.id as string),
+          ),
+          notInArray(projects.status, ["done", "dropped"]),
+        ),
+      );
+    if (open.length === 1) return open[0]!.id;
+  }
 
   const candidates =
     exact.length > 1

@@ -1,14 +1,13 @@
 /*
- * Notes: dated records of what happened — "Spring mulch: 12 bags in the front
- * bed", "Replaced the furnace filter" — with a "next time" lesson and an
- * optional date to be reminded of it.
+ * Updates: dated entries on a job — "Cabinets arrived", "Electrician moved to
+ * the 12th" — each with a cost and a "next time" lesson when there is one.
  *
- * The "next time" note is what Homebox and paperless have nowhere to put. It is
- * shown on the place, fixture and part it is about, and on Home when its
- * reminder date comes round.
+ * An entry used to be able to stand alone (the Log). Those are done jobs now
+ * (migration 0011); their rows are still in `logs`, marked `moved_to_job_id`,
+ * and `live` below keeps them out of every read.
  */
 
-import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { diff, recordAudit } from "../core/audit";
 import { assertFresh, inTransaction, liveIn } from "../core/internal";
 import {
@@ -49,13 +48,18 @@ export type NoteInput = {
   fixtureId?: string | null;
   supplyId?: string | null;
   contactId?: string | null;
-  projectId?: string | null;
+  /** The job it is on. Every entry has one. */
+  projectId: string;
   quantity?: string;
   unit?: string;
   cost?: string;
   nextTime?: string;
   remindAfter?: string;
 };
+
+/** One update: this property's, not deleted, and not an old entry that became a job. */
+const live = (scope: PropertyScope, id: string) =>
+  and(liveIn(logs, scope.propertyId, id), isNull(logs.movedToJobId));
 
 async function assertLinks(
   exec: Executor,
@@ -71,7 +75,7 @@ async function assertLinks(
     [input.fixtureId, fixtures, "fixture"],
     [input.supplyId, supplies, "part"],
     [input.contactId, contacts, "contact"],
-    [input.projectId, projects, "project"],
+    [input.projectId, projects, "job"],
   ];
   for (const [id, table, label] of checks) {
     if (!id) continue;
@@ -95,20 +99,22 @@ export async function createNote(
   input: NoteInput,
 ) {
   assertCanEdit(actor);
+  if (!input.projectId)
+    throw new ValidationError("Choose the job this update is on.");
   return inTransaction(exec, async (tx) => {
     await assertLinks(tx, scope, input);
     const [row] = await tx
       .insert(logs)
       .values({
         propertyId: scope.propertyId,
-        title: requireText(input.title, "Give the entry a title."),
+        title: requireText(input.title, "Say what happened."),
         happenedOn: parseDate(input.happenedOn, "Date") ?? today(),
         body: cleanText(input.body),
         spaceId: input.spaceId || null,
         fixtureId: input.fixtureId || null,
         supplyId: input.supplyId || null,
         contactId: input.contactId || null,
-        projectId: input.projectId || null,
+        projectId: input.projectId,
         quantity: parseQuantity(input.quantity),
         unit: tidyUnit(cleanText(input.unit, 30)),
         cost: parseMoney(input.cost),
@@ -134,7 +140,7 @@ export async function updateNote(
   scope: PropertyScope,
   actor: ActorContext,
   id: string,
-  input: Partial<NoteInput>,
+  input: Partial<Omit<NoteInput, "projectId">>,
   expectedUpdatedAt?: Date,
 ) {
   assertCanEdit(actor);
@@ -142,13 +148,13 @@ export async function updateNote(
     const [current] = await tx
       .select()
       .from(logs)
-      .where(liveIn(logs, scope.propertyId, id))
+      .where(live(scope, id))
       .for("update");
-    assertFresh("log entry", current, expectedUpdatedAt);
+    assertFresh("update", current, expectedUpdatedAt);
     await assertLinks(tx, scope, input);
     const patch: Partial<Note> = {};
     if (input.title !== undefined)
-      patch.title = requireText(input.title, "Give the entry a title.");
+      patch.title = requireText(input.title, "Say what happened.");
     if (input.happenedOn !== undefined)
       patch.happenedOn =
         parseDate(input.happenedOn, "Date") ?? current!.happenedOn;
@@ -158,7 +164,6 @@ export async function updateNote(
       "fixtureId",
       "supplyId",
       "contactId",
-      "projectId",
     ] as const) {
       if (input[key] !== undefined) patch[key] = input[key] || null;
     }
@@ -195,9 +200,10 @@ export async function deleteNote(
   actor: ActorContext,
   id: string,
 ) {
-  return inTransaction(exec, (tx) =>
-    softDelete(tx, logs, "log", scope, id, actor),
-  );
+  return inTransaction(exec, async (tx) => {
+    await getNote(tx, scope, id);
+    await softDelete(tx, logs, "log", scope, id, actor);
+  });
 }
 
 export async function getNote(
@@ -205,31 +211,18 @@ export async function getNote(
   scope: PropertyScope,
   id: string,
 ) {
-  const [row] = await exec
-    .select()
-    .from(logs)
-    .where(liveIn(logs, scope.propertyId, id));
-  if (!row) throw new NotFoundError("log entry");
+  const [row] = await exec.select().from(logs).where(live(scope, id));
+  if (!row) throw new NotFoundError("update");
   return row;
 }
 
-export type NoteFilter = {
-  id?: string;
-  spaceId?: string;
-  fixtureId?: string;
-  /** Notes about any fixture in this system. */
-  systemId?: string;
-  supplyId?: string;
-  contactId?: string;
-  projectId?: string;
-  limit?: number;
-};
+export type NoteFilter = { id?: string; projectId?: string; limit?: number };
 
-/** Newest first. A place's notes include the notes about fixtures in it. */
+/** Newest first. An update on a deleted job goes with it, and comes back with it. */
 export async function listNotes(
   exec: Executor,
   scope: PropertyScope,
-  filter: NoteFilter = {},
+  filter: NoteFilter,
 ) {
   return exec
     .select({
@@ -241,23 +234,18 @@ export async function listNotes(
       projectTitle: projects.title,
     })
     .from(logs)
+    .innerJoin(projects, eq(projects.id, logs.projectId))
     .leftJoin(spaces, eq(spaces.id, logs.spaceId))
     .leftJoin(fixtures, eq(fixtures.id, logs.fixtureId))
     .leftJoin(supplies, eq(supplies.id, logs.supplyId))
     .leftJoin(contacts, eq(contacts.id, logs.contactId))
-    .leftJoin(projects, eq(projects.id, logs.projectId))
     .where(
       and(
         eq(logs.propertyId, scope.propertyId),
         isNull(logs.deletedAt),
+        isNull(logs.movedToJobId),
+        isNull(projects.deletedAt),
         filter.id ? eq(logs.id, filter.id) : undefined,
-        filter.spaceId
-          ? sql`(${logs.spaceId} = ${filter.spaceId} or ${fixtures.spaceId} = ${filter.spaceId})`
-          : undefined,
-        filter.fixtureId ? eq(logs.fixtureId, filter.fixtureId) : undefined,
-        filter.systemId ? eq(fixtures.systemId, filter.systemId) : undefined,
-        filter.supplyId ? eq(logs.supplyId, filter.supplyId) : undefined,
-        filter.contactId ? eq(logs.contactId, filter.contactId) : undefined,
         filter.projectId ? eq(logs.projectId, filter.projectId) : undefined,
       ),
     )
@@ -266,51 +254,6 @@ export async function listNotes(
 }
 
 export type NoteRow = Awaited<ReturnType<typeof listNotes>>[number];
-
-/**
- * "Coming up": notes with a next-time lesson whose reminder date is within 30
- * days either side of today — so the mulch note from last April surfaces again
- * in March.
- */
-export async function comingUp(
-  exec: Executor,
-  scope: PropertyScope,
-  now = new Date(),
-) {
-  const day = 24 * 60 * 60 * 1000;
-  const from = localDay(new Date(now.getTime() - 30 * day));
-  const to = localDay(new Date(now.getTime() + 30 * day));
-  return exec
-    .select({
-      note: logs,
-      spaceName: spaces.name,
-      fixtureName: fixtures.name,
-      supplyName: supplies.name,
-    })
-    .from(logs)
-    .leftJoin(spaces, eq(spaces.id, logs.spaceId))
-    .leftJoin(fixtures, eq(fixtures.id, logs.fixtureId))
-    .leftJoin(supplies, eq(supplies.id, logs.supplyId))
-    .where(
-      and(
-        eq(logs.propertyId, scope.propertyId),
-        isNull(logs.deletedAt),
-        gte(logs.remindAfter, from),
-        lte(logs.remindAfter, to),
-      ),
-    )
-    .orderBy(asc(logs.remindAfter));
-}
-
-/** The latest "next time" lessons about a record, for its page. */
-export async function lessons(
-  exec: Executor,
-  scope: PropertyScope,
-  filter: NoteFilter,
-) {
-  const rows = await listNotes(exec, scope, { ...filter, limit: 50 });
-  return rows.filter((r) => r.note.nextTime !== "").slice(0, 3);
-}
 
 /** Pull the first number out of a next-time note: "needed 3 more bags" → 3. */
 export function numberIn(text: string): number | null {
@@ -322,9 +265,10 @@ export function numberIn(text: string): number | null {
  * What a next-time note says the real amount is, given what was used:
  * "needed 3 more" with 12 used → 15; "get 15 next year" → 15; no number → null.
  */
-export function suggestedNeed(
-  note: Pick<Note, "nextTime" | "quantity">,
-): number | null {
+export function suggestedNeed(note: {
+  nextTime: string;
+  quantity: string | null;
+}): number | null {
   const n = numberIn(note.nextTime);
   if (n === null) return null;
   const used = note.quantity === null ? null : Number(note.quantity);

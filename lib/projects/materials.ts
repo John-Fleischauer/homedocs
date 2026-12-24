@@ -18,6 +18,7 @@ import { diff, recordAudit } from "../core/audit";
 import { assertFresh, inTransaction, liveIn } from "../core/internal";
 import {
   cleanText,
+  parseMoney,
   parseQuantity,
   requireText,
   softDelete,
@@ -55,6 +56,9 @@ export type MaterialInput = {
   unit?: string;
   spaceId?: string | null;
   notes?: string;
+  /** Job lines only: what it cost, and whether it is in the house yet. */
+  cost?: string;
+  bought?: boolean;
   /** Project lines only: "only this project". */
   oneOff?: boolean;
 };
@@ -77,7 +81,7 @@ async function assertOwner(
           .from(projectSeries)
           .where(liveIn(projectSeries, scope.propertyId, owner.seriesId));
   if (found.length === 0)
-    throw new NotFoundError("projectId" in owner ? "project" : "series");
+    throw new NotFoundError("projectId" in owner ? "job" : "upkeep");
 }
 
 /** Bump the owner's updatedAt (so a series edit makes an open "update series" dialog stale) and its search document. */
@@ -190,7 +194,7 @@ export async function addMaterial(
     await assertOwner(tx, scope, owner);
     if (input.oneOff && !("projectId" in owner))
       throw new ValidationError(
-        "Only a project’s materials can be “only this project”.",
+        "Only a job’s materials can be “only this job”.",
       );
     await assertSpace(tx, scope, input.spaceId);
     const line = await resolveLine(tx, scope, input);
@@ -204,6 +208,8 @@ export async function addMaterial(
         quantity: parseQuantity(input.quantity, "Quantity"),
         spaceId: input.spaceId || null,
         notes: cleanText(input.notes, 2000),
+        cost: "projectId" in owner ? parseMoney(input.cost) : null,
+        bought: "projectId" in owner ? (input.bought ?? false) : false,
         oneOff: input.oneOff ?? false,
         sort: Date.now() % 2_000_000_000,
         createdBy: actor.userId,
@@ -243,7 +249,7 @@ export async function updateMaterial(
     if (!current) throw new NotFoundError("material");
     if (input.oneOff && current.seriesId)
       throw new ValidationError(
-        "Only a project’s materials can be “only this project”.",
+        "Only a job’s materials can be “only this job”.",
       );
     await assertSpace(tx, scope, input.spaceId);
     const patch: Partial<Material> = {};
@@ -258,6 +264,10 @@ export async function updateMaterial(
       patch.quantity = parseQuantity(input.quantity, "Quantity");
     if (input.spaceId !== undefined) patch.spaceId = input.spaceId || null;
     if (input.notes !== undefined) patch.notes = cleanText(input.notes, 2000);
+    if (current.projectId && input.cost !== undefined)
+      patch.cost = parseMoney(input.cost);
+    if (current.projectId && input.bought !== undefined)
+      patch.bought = input.bought;
     if (input.oneOff !== undefined) patch.oneOff = input.oneOff;
     const changes = diff(current, patch);
     if (Object.keys(changes.after).length === 0) return current;
@@ -729,6 +739,8 @@ export async function copyMaterials(
   actor: ActorContext,
   rows: Material[],
   projectId: string,
+  /** The job is already done, so what it took is already in the house. */
+  bought = false,
 ) {
   if (rows.length === 0) return;
   const added = await tx
@@ -744,6 +756,7 @@ export async function copyMaterials(
         spaceId: m.spaceId,
         notes: m.notes,
         seriesMaterialId: m.id,
+        bought,
         sort: m.sort,
         createdBy: actor.userId,
         updatedBy: actor.userId,
@@ -766,6 +779,8 @@ export async function copyItems(
   actor: ActorContext,
   rows: (typeof projectSeriesItems.$inferSelect)[],
   projectId: string,
+  /** The job is already done, and so are its steps. */
+  done = false,
 ) {
   if (rows.length === 0) return;
   const added = await tx
@@ -777,6 +792,7 @@ export async function copyItems(
         text: i.text,
         spaceId: i.spaceId,
         seriesItemId: i.id,
+        done,
         sort: i.sort,
         createdBy: actor.userId,
         updatedBy: actor.userId,
