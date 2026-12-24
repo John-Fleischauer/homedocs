@@ -1,7 +1,5 @@
-import { systemDetail } from "@/components/SystemTiles";
+import { HouseHeader } from "@/components/HouseHeader";
 import { List, Row } from "@/components/ui/Card";
-import { LinkButton } from "@/components/ui/Button";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
 import { systemIcon } from "@/lib/systems/seeds";
@@ -13,15 +11,11 @@ export const metadata = { title: "Systems" };
 export default async function SystemsPage() {
   const { scope, user } = await viewer();
   const systems = await listSystems(db, scope);
-  const canEdit = roleAtLeast(user.role, "member");
   return (
     <>
-      <PageHeader
-        title="Systems"
-        back={{ href: "/more", label: "More" }}
-        actions={
-          canEdit ? <LinkButton href="/systems/new">Add</LinkButton> : null
-        }
+      <HouseHeader
+        current="systems"
+        canEdit={roleAtLeast(user.role, "member")}
       />
       <List>
         {systems.map((s) => (
@@ -30,7 +24,11 @@ export default async function SystemsPage() {
             href={`/systems/${s.id}`}
             icon={systemIcon(s.icon)}
             title={s.name}
-            detail={systemDetail(s)}
+            note={
+              s.fixtures
+                ? `${s.fixtures} ${s.fixtures === 1 ? "fixture" : "fixtures"}`
+                : undefined
+            }
           />
         ))}
       </List>

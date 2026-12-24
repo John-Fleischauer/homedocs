@@ -15,6 +15,11 @@ rejected. Newest last. The standards sweep's questions and John's answers are in
 - [`pnpm db:migrate` defaults to the local database outside production](#2026-11-12-pnpm-dbmigrate-defaults-to-the-local-database-outside-production)
 - [A theme choice in Settings; `accent-strong` and the status tokens](#2026-11-12-a-theme-choice-in-settings-accent-strong-and-the-status-tokens)
 - [Confirms in place; a modal only for writes back to a series](#2026-11-12-confirms-in-place-a-modal-only-for-writes-back-to-a-series)
+- [The dated records are the Log, not Notes](#2026-11-25-the-dated-records-are-the-log-not-notes) (replaced)
+- [A fixture's kind is picked from a list the family edits](#2026-11-25-a-fixtures-kind-is-picked-from-a-list-the-family-edits)
+- [The house and the work are separate, and work is one kind of job](#2026-12-24-the-house-and-the-work-are-separate-and-work-is-one-kind-of-job)
+- [Upkeep lives with the house, and reminds nobody unless asked](#2026-12-24-upkeep-lives-with-the-house-and-reminds-nobody-unless-asked)
+- [The shared look, with a teal-blue accent](#2026-12-24-the-shared-look-with-a-teal-blue-accent)
 
 ## 2026-11-12: A sign-on that matches nobody gets no access until an admin places it
 
@@ -165,6 +170,8 @@ refuses `confirm()` and `alert()`.
 
 ## 2026-11-25: The dated records are the Log, not Notes
 
+*Replaced on 2026-12-24: the Log is gone from the UI, and its entries are jobs.*
+
 **Before:** "Notes" meant three things: the dated records of what happened (a repair, a filter
 change, mulch put down), the free-text box on every form, and the house guide's sections. A
 contact's page had two sections titled Notes, and a part's page called the same records History.
@@ -205,3 +212,45 @@ adds and one typed before there was a list ("Ceiling fan") get a fitting icon wi
 picker; a fixture with no kind gets the icon its name suggests. The Fixtures list is grouped by
 place, with the kind in each row's icon and second line. Fixtures already in the database were
 not rewritten: their old kinds stay until someone edits them.
+
+## 2026-12-24: The house and the work are separate, and work is one kind of job
+
+**Before:** three overlapping records of work (a log entry, a project, a project in a series) sat in
+the same lists as the facts about the house. Changing a bulb meant choosing between them, and what
+a job changed about the house had to be typed again on the fixture's page, or wasn't.
+
+**Now** (John's decision): **House** is what is true, **Work** is what was done and what needs doing,
+and each is a place in the menu. Work is one kind of record, a **job**. It opens with only what a
+bulb needs (where, what, which part; today and us are assumed), and steps, quotes, a budget,
+materials and dated updates each appear once somebody adds one, so a remodel has room for
+everything. Finishing a job asks which facts it changed, already filled in, and changes only what is
+ticked. A page about the house shows its facts first and the jobs done there under History.
+
+**Migration `0011`** drops nothing. A log entry that stood alone became a done job with the same id,
+taking its photos, links, place, fixture, part and cost with it; an entry on a project stayed as an
+update on that job; a done project got the day it was finished, from the audit log where that is known.
+The old rows stay in `logs`, marked. Old addresses redirect.
+
+The tables, the code and the connector's tool names keep project, series and note, so a connector
+set up before works as it did; `finish_project` is new and `add_note` now makes a job.
+
+Rejected: a separate quick log beside projects (John: one kind is fine as long as a bulb stays short
+and a remodel isn't sparse); changing the house without asking when a job finishes; and a job that
+only records text, leaving the house out of date.
+
+## 2026-12-24: Upkeep lives with the house, and reminds nobody unless asked
+
+How a recurring job is done is knowledge about the house, so upkeep is under House, and each round
+is a job under Work. It says when it usually happens (a season, or every so often), which is a fact, not
+a prompt. The reminder is a separate choice and starts at Never: a prompt that comes too early, or
+for something nobody forgets, teaches people to ignore the ones that matter. The migration left
+every existing series at Never for the same reason.
+
+A season that passes without a reminder moves to the next one rather than reading as overdue.
+
+## 2026-12-24: The shared look, with a teal-blue accent
+
+homedocs takes the greys, type, corners, rows and layout the other apps share (standards
+`design.md`) and keeps one colour of its own, a teal-blue. The green it had is now only the colour
+for done, so `ok` and the accent are no longer the same token, which the 2026-11-12 theme entry
+describes.

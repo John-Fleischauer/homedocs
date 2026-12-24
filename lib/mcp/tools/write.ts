@@ -21,12 +21,15 @@ import { addMaterial } from "../../projects/materials";
 import {
   addItem,
   createProject,
+  getProject,
   setProjectStatus,
   STATUSES,
 } from "../../projects/projects";
+import { finishJob, houseFacts } from "../../projects/finish";
+import { addJob } from "../../projects/jobs";
 import { getSeries, nextTitle } from "../../projects/series";
 import { createFixture } from "../../fixtures/fixtures";
-import { scopeOf } from "./read";
+import { factsView, scopeOf } from "./read";
 import { optionalRef, resolveRef } from "./resolve";
 import { defineTool, ToolRefusal } from "./types";
 
@@ -44,10 +47,12 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 export const writeTools = [
   defineTool({
     name: "add_note",
-    title: "Add a note",
+    title: "Record something done",
     description:
-      "Record something that happened — mulch put down, a filter changed, a repair — optionally about a place, " +
-      'fixture, part, contact or project, with a quantity, cost, and a "next time" lesson and reminder date.',
+      "Record something that happened — mulch put down, a filter changed, a repair. On its own it is saved as a finished " +
+      "job about the fixture and place it names, with the part and amount it took. Give `project` instead to add it as " +
+      'a dated update on that open job. Either way it can hold a cost, a "next time" lesson and a reminder date. For ' +
+      "something still to do, use create_project.",
     scope: "homedocs:write",
     input: z.object({
       title: z.string().min(1).max(200),
@@ -55,7 +60,7 @@ export const writeTools = [
       place: ref("place").optional(),
       fixture: ref("fixture").optional(),
       part: ref("part").optional(),
-      contact: ref("contact").optional(),
+      contact: ref("contact").optional().describe("Who did it, if not us"),
       project: ref("project").optional(),
       quantity: z.number().nonnegative().optional(),
       unit: z.string().max(30).optional(),
@@ -70,22 +75,81 @@ export const writeTools = [
     }),
     handler: async (input, ctx) => {
       const scope = await scopeOf(ctx);
-      const note = await createNote(ctx.exec, scope, ctx.actor, {
+      const spaceId = await optionalRef(ctx.exec, scope, "place", input.place);
+      const fixtureId = await optionalRef(
+        ctx.exec,
+        scope,
+        "fixture",
+        input.fixture,
+      );
+      const supplyId = await optionalRef(ctx.exec, scope, "part", input.part);
+      const contactId = await optionalRef(
+        ctx.exec,
+        scope,
+        "contact",
+        input.contact,
+      );
+      const quantity = input.quantity?.toString();
+      const cost = input.cost?.toString();
+      const projectId = await optionalRef(
+        ctx.exec,
+        scope,
+        "project",
+        input.project,
+      );
+      if (projectId) {
+        const note = await createNote(ctx.exec, scope, ctx.actor, {
+          projectId,
+          title: input.title,
+          happenedOn: input.happened_on,
+          spaceId,
+          fixtureId,
+          supplyId,
+          contactId,
+          quantity,
+          unit: input.unit,
+          cost,
+          nextTime: input.next_time,
+          remindAfter: input.remind_after,
+          body: input.details,
+        });
+        return { id: note.id, title: note.title, date: note.happenedOn };
+      }
+      const job = await addJob(ctx.exec, scope, ctx.actor, {
         title: input.title,
-        happenedOn: input.happened_on,
-        spaceId: await optionalRef(ctx.exec, scope, "place", input.place),
-        fixtureId: await optionalRef(ctx.exec, scope, "fixture", input.fixture),
-        supplyId: await optionalRef(ctx.exec, scope, "part", input.part),
-        contactId: await optionalRef(ctx.exec, scope, "contact", input.contact),
-        projectId: await optionalRef(ctx.exec, scope, "project", input.project),
-        quantity: input.quantity?.toString(),
-        unit: input.unit,
-        cost: input.cost?.toString(),
+        status: "done",
+        doneOn: input.happened_on,
+        summary: input.details,
+        cost,
         nextTime: input.next_time,
         remindAfter: input.remind_after,
-        body: input.details,
+        contactId,
+        spaceIds: spaceId ? [spaceId] : [],
+        fixtureIds: fixtureId ? [fixtureId] : [],
+        takes:
+          supplyId || quantity
+            ? [
+                {
+                  name: supplyId ? undefined : input.title,
+                  supplyId,
+                  quantity,
+                  unit: input.unit,
+                },
+              ]
+            : [],
       });
-      return { id: note.id, title: note.title, date: note.happenedOn };
+      return {
+        id: job.id,
+        title: job.title,
+        date: job.doneOn,
+        could_update_house: factsView(
+          await houseFacts(
+            ctx.exec,
+            scope,
+            await getProject(ctx.exec, scope, job.id),
+          ),
+        ),
+      };
     },
   }),
 
@@ -285,11 +349,11 @@ export const writeTools = [
 
   defineTool({
     name: "create_project",
-    title: "Create a project",
+    title: "Create a job",
     description:
-      "Start tracking a job around the house. Give `series` to start this year’s round of a recurring job: it copies " +
-      "the series’ checklist and materials (and its places and contact unless given), and the title defaults to " +
-      '"<series> <year>".',
+      "Add a job to do around the house (status defaults to planning, shown as To Do; idea is Someday). Give `series` " +
+      "to start the next round of an upkeep: it copies the upkeep’s checklist and materials (and its fixture, places " +
+      "and contact unless given), and the title defaults to the upkeep’s name. For something already done, use add_note.",
     scope: "homedocs:write",
     input: z.object({
       title: z
@@ -303,12 +367,18 @@ export const writeTools = [
       status: z.enum(STATUSES as [string, ...string[]]).optional(),
       priority: z.enum(["low", "normal", "high"]).optional(),
       places: z.array(ref("place")).max(20).optional(),
+      fixtures: z.array(ref("fixture")).max(20).optional(),
+      target_date: day.optional(),
+      budget: z.number().nonnegative().optional(),
     }),
     handler: async (input, ctx) => {
       const scope = await scopeOf(ctx);
       const spaceIds = [];
       for (const p of input.places ?? [])
         spaceIds.push(await resolveRef(ctx.exec, scope, "place", p));
+      const fixtureIds = [];
+      for (const f of input.fixtures ?? [])
+        fixtureIds.push(await resolveRef(ctx.exec, scope, "fixture", f));
       const seriesId = await optionalRef(
         ctx.exec,
         scope,
@@ -329,7 +399,10 @@ export const writeTools = [
         summary: input.summary,
         status: input.status,
         priority: input.priority,
+        targetDate: input.target_date,
+        budget: input.budget?.toString(),
         spaceIds: input.places ? spaceIds : seriesId ? undefined : [],
+        fixtureIds: input.fixtures ? fixtureIds : undefined,
         seriesId,
       });
       return {
@@ -343,9 +416,9 @@ export const writeTools = [
 
   defineTool({
     name: "add_project_item",
-    title: "Add to a project checklist",
+    title: "Add a step to a job",
     description:
-      'Add a to-do to a project — e.g. "2 outlets in the garage while the electrician is here".',
+      'Add a step to a job’s checklist — e.g. "2 outlets in the garage while the electrician is here".',
     scope: "homedocs:write",
     input: z.object({
       project: ref("project"),
@@ -372,9 +445,9 @@ export const writeTools = [
     name: "add_project_material",
     title: "Add a material",
     description:
-      'Add a line to what a job takes — "8 rolls of pine straw, around the stairs" — on a project or on a series ' +
+      'Add a line to what a job takes — "8 rolls of pine straw, around the stairs" — on a job or on an upkeep (series) ' +
       "(the default every new round starts with). Link a part to fill in its name and limit the unit to the units " +
-      "it is sold by. Changing a series from a project is done in the app, where a person confirms it.",
+      "it is sold by. Changing an upkeep from a job is done in the app, where a person confirms it.",
     scope: "homedocs:write",
     input: z.object({
       project: ref("project").optional(),
@@ -387,6 +460,11 @@ export const writeTools = [
       part: ref("part").optional(),
       quantity: z.number().nonnegative().optional(),
       unit: z.string().max(30).optional(),
+      cost: z.number().nonnegative().optional().describe("Jobs only"),
+      bought: z
+        .boolean()
+        .optional()
+        .describe("Jobs only: already in the house"),
       place: ref("place").optional(),
       notes: z
         .string()
@@ -396,7 +474,7 @@ export const writeTools = [
       only_this_project: z
         .boolean()
         .optional()
-        .describe("Projects only: never offered back to the series"),
+        .describe("Jobs only: never offered back to the upkeep"),
     }),
     handler: async (input, ctx) => {
       const scope = await scopeOf(ctx);
@@ -426,6 +504,8 @@ export const writeTools = [
         unit: input.unit,
         spaceId: await optionalRef(ctx.exec, scope, "place", input.place),
         notes: input.notes,
+        cost: input.cost?.toString(),
+        bought: input.bought,
         oneOff: input.only_this_project,
       });
       return {
@@ -439,8 +519,8 @@ export const writeTools = [
 
   defineTool({
     name: "set_project_status",
-    title: "Set project status",
-    description: `Move a project along: ${STATUSES.join(" → ")}.`,
+    title: "Set job status",
+    description: `Move a job along: ${STATUSES.join(" → ")}. To finish one, finish_project also records the cost and what changed about the house.`,
     scope: "homedocs:write",
     input: z.object({
       project: ref("project"),
@@ -456,6 +536,61 @@ export const writeTools = [
         input.status,
       );
       return { id: row.id, title: row.title, status: row.status };
+    },
+  }),
+
+  defineTool({
+    name: "finish_project",
+    title: "Finish a job",
+    description:
+      "Mark a job done, with the day, what it came to and the lesson for next time. Its pages about the house change " +
+      "only through update_house: call get_project first, ask the person which of could_update_house to record (a new " +
+      "wall colour, a different filter), and pass only the ones they said yes to.",
+    scope: "homedocs:write",
+    input: z.object({
+      project: ref("project"),
+      done_on: day.optional().describe("Defaults to today"),
+      cost: z.number().nonnegative().optional().describe("Total cost"),
+      next_time: z.string().max(2000).optional(),
+      remind_after: day.optional(),
+      update_house: z
+        .array(
+          z.object({
+            material_id: z.string().uuid(),
+            choice: z
+              .string()
+              .max(200)
+              .describe("`choice` exactly as could_update_house gave it"),
+          }),
+        )
+        .max(50)
+        .optional(),
+    }),
+    handler: async (input, ctx) => {
+      const scope = await scopeOf(ctx);
+      const row = await finishJob(
+        ctx.exec,
+        scope,
+        ctx.actor,
+        await resolveRef(ctx.exec, scope, "project", input.project),
+        {
+          doneOn: input.done_on,
+          cost: input.cost?.toString(),
+          nextTime: input.next_time,
+          remindAfter: input.remind_after,
+          facts: input.update_house?.map((f) => ({
+            materialId: f.material_id,
+            choice: f.choice,
+          })),
+        },
+      );
+      return {
+        id: row.id,
+        title: row.title,
+        status: row.status,
+        done_on: row.doneOn,
+        changed_the_house: row.houseChanges,
+      };
     },
   }),
 ];

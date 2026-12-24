@@ -1,16 +1,15 @@
 import Link from "next/link";
-import { NoteList } from "@/components/NoteList";
 import { DocumentsSection } from "@/components/DocumentsSection";
+import { History, HISTORY_SHOWN, OpenJobs } from "@/components/JobList";
 import { Card, List, Row, Section } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/icons";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { EditLink, PageHeader } from "@/components/ui/PageHeader";
 import { telHref } from "@/lib/contacts/contacts";
 import { tradeLabeler } from "@/lib/contacts/trade-labels";
 import { getTradeGroups } from "@/lib/contacts/trades";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
-import { fixtureIcon } from "@/lib/fixtures/kind-labels";
-import { listNotes } from "@/lib/notes/notes";
+import { listJobs } from "@/lib/projects/jobs";
 import { systemOverview, type SystemFixture } from "@/lib/systems/systems";
 import { viewer } from "@/lib/web/context";
 
@@ -26,10 +25,15 @@ export default async function SystemPage({
 }) {
   const { id } = await params;
   const { scope, user } = await viewer();
-  const [{ system, fixtures, parts, contacts }, notes, groups] =
+  const [{ system, fixtures, parts, contacts }, open, done, groups] =
     await Promise.all([
       systemOverview(db, scope, id),
-      listNotes(db, scope, { systemId: id, limit: 10 }),
+      listJobs(db, scope, { systemId: id, show: "open" }),
+      listJobs(db, scope, {
+        systemId: id,
+        show: "done",
+        limit: HISTORY_SHOWN + 1,
+      }),
       getTradeGroups(db, scope),
     ]);
   const label = tradeLabeler(groups);
@@ -54,20 +58,11 @@ export default async function SystemPage({
             ? `${fixtures.length} fixture${fixtures.length === 1 ? "" : "s"}`
             : undefined
         }
-        back={{ href: "/systems", label: "Systems" }}
-        actions={
-          canEdit ? (
-            <Link
-              href={`/systems/${id}/edit`}
-              aria-label="Edit"
-              title="Edit"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line bg-card text-ink hover:bg-sunk"
-            >
-              <Icon name="edit" className="h-5 w-5" />
-            </Link>
-          ) : null
-        }
+        back={{ href: "/systems", label: "House" }}
+        actions={canEdit ? <EditLink href={`/systems/${id}/edit`} /> : null}
       />
+
+      <OpenJobs jobs={open} />
 
       {system.notes ? (
         <Card className="mb-2 px-4 py-3">
@@ -124,7 +119,6 @@ export default async function SystemPage({
               <Row
                 key={c.id}
                 href={`/contacts/${c.id}`}
-                icon="contact"
                 title={c.name}
                 detail={[c.company, label(c.trade)].filter(Boolean).join(" · ")}
                 trailing={
@@ -166,7 +160,7 @@ export default async function SystemPage({
             <div className="flex flex-col gap-3">
               {[...byPlace].map(([where, items]) => (
                 <div key={where}>
-                  <p className="mb-1.5 px-1 text-xs font-medium uppercase tracking-wide text-ink-3">
+                  <p className="mb-1.5 text-[13px] font-medium text-ink-3">
                     {where}
                   </p>
                   <List>
@@ -174,7 +168,6 @@ export default async function SystemPage({
                       <Row
                         key={f.id}
                         href={`/fixtures/${f.id}`}
-                        icon={fixtureIcon(f)}
                         title={f.name}
                         detail={f.category || undefined}
                       />
@@ -194,7 +187,6 @@ export default async function SystemPage({
               <Row
                 key={p.id}
                 href={`/parts/${p.id}`}
-                icon="part"
                 title={p.name}
                 detail={p.usedBy.join(", ")}
               />
@@ -203,11 +195,7 @@ export default async function SystemPage({
         </Section>
       ) : null}
 
-      {notes.length ? (
-        <Section title="Log">
-          <NoteList rows={notes} />
-        </Section>
-      ) : null}
+      <History jobs={done} more={`/work?show=done&system=${id}`} />
 
       <DocumentsSection
         owner={{ kind: "system", id }}

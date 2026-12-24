@@ -110,6 +110,7 @@ test("link a place to its paperless tag and see its documents", async ({
   await expect(page.getByRole("heading", { name: "Pantry" })).toBeVisible();
 
   // Every tag shows to browse before anything is typed.
+  await page.getByRole("button", { name: "Document", exact: true }).click();
   await page.getByRole("button", { name: "Add Tag Documents" }).click();
   await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue("");
   await page.getByRole("button", { name: /Pantry.*Tag · 1 document/ }).click();
@@ -153,6 +154,7 @@ test("a contact lists its paperless correspondent’s documents", async ({
     page.getByRole("heading", { name: "Ace Plumbing" }),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Document", exact: true }).click();
   await page
     .getByRole("button", { name: "Add Correspondent Documents" })
     .click();

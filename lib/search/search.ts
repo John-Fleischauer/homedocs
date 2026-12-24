@@ -64,16 +64,19 @@ export async function search(
       select 'part', u.id, u.name, u.category::text, ts_rank(u.search_doc, q.query)
         from supplies u, q where u.property_id = ${p} and u.deleted_at is null and u.search_doc @@ q.query
       union all
-      select 'note', l.id, l.title, to_char(l.happened_on, 'Mon D, YYYY'), ts_rank(l.search_doc, q.query) * 0.8
-        from logs l, q where l.property_id = ${p} and l.deleted_at is null and l.search_doc @@ q.query
+      select 'note', l.id, l.title, j.title || ' · ' || to_char(l.happened_on, 'Mon FMDD, YYYY'), ts_rank(l.search_doc, q.query) * 0.8
+        from logs l join projects j on j.id = l.project_id, q
+        where l.property_id = ${p} and l.deleted_at is null and l.moved_to_job_id is null and j.deleted_at is null and l.search_doc @@ q.query
       union all
       select 'contact', c.id, c.name, c.company, ts_rank(c.search_doc, q.query)
         from contacts c, q where c.property_id = ${p} and c.deleted_at is null and c.search_doc @@ q.query
       union all
-      select 'project', pr.id, pr.title, replace(pr.status::text, '_', ' '), ts_rank(pr.search_doc, q.query)
+      select 'project', pr.id, pr.title, coalesce(to_char(pr.done_on, 'Mon FMDD, YYYY'), pr.status::text),
+        -- What the house is comes before what was done to it.
+        ts_rank(pr.search_doc, q.query) * case when pr.status = 'done' then 0.7 else 0.9 end
         from projects pr, q where pr.property_id = ${p} and pr.deleted_at is null and pr.search_doc @@ q.query
       union all
-      select 'series', se.id, se.title, 'series', ts_rank(se.search_doc, q.query)
+      select 'series', se.id, se.title, '', ts_rank(se.search_doc, q.query)
         from project_series se, q where se.property_id = ${p} and se.deleted_at is null and se.search_doc @@ q.query
     ) hits
     order by rank desc, title
@@ -110,8 +113,8 @@ export const KIND_PATH: Record<SearchKind, string> = {
   system: "/systems",
   fixture: "/fixtures",
   part: "/parts",
-  note: "/notes",
+  note: "/work/updates",
   contact: "/contacts",
-  project: "/projects",
-  series: "/projects/series",
+  project: "/work",
+  series: "/upkeep",
 };

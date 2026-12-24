@@ -49,7 +49,6 @@ export default async function ContactsPage() {
               <Row
                 key={p.id}
                 href={`/contacts/${p.id}`}
-                icon="contact"
                 title={p.name}
                 detail={[
                   p.company,

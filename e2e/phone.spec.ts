@@ -10,20 +10,19 @@ import { expect, test, type Page } from "@playwright/test";
 
 const SCREENS = [
   "/",
-  "/add",
   "/places",
   "/fixtures",
   "/parts",
   "/systems",
   "/contacts",
-  "/projects",
-  "/notes",
+  "/upkeep",
+  "/work",
+  "/work?show=done",
   "/search?q=bulb",
   "/guide",
   "/share",
   "/family",
   "/settings",
-  "/more",
   "/deleted",
   "/places/new",
   "/fixtures/new",
@@ -31,20 +30,20 @@ const SCREENS = [
   "/parts/new",
   "/systems/new",
   "/contacts/new",
-  "/notes/new",
-  "/projects/new",
+  "/work/new",
+  "/upkeep/new",
 ];
 
 /* One record of each kind, found from its list: the journeys made them. A
-   project page also carries the to-do list's date field. */
+   job's page also carries its checklist. */
 const DETAILS = [
   "places",
   "fixtures",
   "parts",
   "systems",
   "contacts",
-  "notes",
-  "projects",
+  "upkeep",
+  "work",
 ];
 
 async function noSidewaysScroll(page: Page, path: string) {
@@ -82,7 +81,7 @@ for (const kind of DETAILS) {
     await page.goto(`/${kind}`);
     const href = await page
       .locator(
-        `main a[href^="/${kind}/"]:not([href$="/new"]):not([href*="/series"]):not([href*="/trades"])`,
+        `main a[href^="/${kind}/"]:not([href$="/new"]):not([href*="/kinds"]):not([href*="/trades"])`,
       )
       .first()
       .getAttribute("href");

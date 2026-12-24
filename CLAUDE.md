@@ -47,10 +47,10 @@ training data: read the guide in `node_modules/next/dist/docs/` before using an 
   always built with `unlocked: false`). `resolveVisit()` (`lib/guide/viewing.ts`) decides "at home
   or unlocked"; `buildGuide()` alone decides what that reveals, and the offline copy stays on a
   phone whoever holds it.
-- **The UI's words are Place, System, Fixture, Part, Log (a Log Entry), Contact, Project.** The
-  family reads them; the tables keep older names (`spaces`, `supplies`, `logs`), mapped in
-  ARCHITECTURE. "Notes" in the UI is only the free-text box on a form and the guide's sections;
-  the code, the URLs (`/notes`) and the MCP tools still say note for a log entry.
+- **The UI's words are House (Place, System, Fixture, Part, Upkeep), Work (Job, and an Update on
+  one) and Contact.** The family reads them; the code, the tables and the MCP tools keep older
+  names, mapped in ARCHITECTURE: a job is a `project`, upkeep a `series`, an update a `log` or
+  note. "Notes" in the UI is only the free-text box on a form and the guide's sections.
 - **A server action's first statement hands its input to `act()` (`lib/web/action.ts`) with a
   zod schema, and a form posting to one says what happens on reset** (`keepFormValues`,
   `useClearOnSuccess`, or `ActionForm`). An action is a public endpoint: the `app/(app)/`
@@ -65,14 +65,15 @@ training data: read the guide in `node_modules/next/dist/docs/` before using an 
 
 ## Layout
 
-- `app/(app)/` signed-in pages and their `actions.ts` · `app/(auth)/` login, OIDC sign-on, `/sso`,
+- `app/(app)/` signed-in pages and their `actions.ts` (`work/` jobs, `upkeep/`, the rest the
+  house) · `app/(auth)/` login, OIDC sign-on, `/sso`,
   invites (`join`), `/setup` · `app/g/[token]/` the shared house guide · `app/api/` health, files,
   Homebox/paperless search and thumbnails (`ext/`) · `app/mcp/`, `app/oauth/`, `app/.well-known/` the connector and its OAuth
 - `lib/db/` schema, migrations · `lib/core/` types (`PropertyScope`, `AppError`), audit,
   `liveIn()` · `lib/env.ts` the validated environment · `lib/auth/` sessions, passwords, invites,
   OIDC, route guards (`guards.ts`) · `instrumentation.ts` → `lib/boot.ts` env check, OIDC, jobs
 - Domain modules, the one write path: `lib/places/`, `fixtures/`, `parts/`, `systems/`, `notes/`,
-  `contacts/`, `projects/` (projects, series, materials), `guide/`, `links/`, `integrations/`,
+  `contacts/`, `projects/` (jobs, finishing, upkeep, materials), `guide/`, `links/`, `integrations/`,
   `files/`, `trash/`, `property/`
 - `lib/guide/` also holds the location gate, share links and the offline copy · `lib/search/` ·
   `lib/crypto/sealed.ts` codes and tokens sealed under `INTEGRATIONS_KEY` · `lib/integrations/` is

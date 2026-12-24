@@ -19,6 +19,16 @@ export function formatMoney(value: string | null | undefined): string {
   });
 }
 
+/** Whole dollars, for a total at a glance: "$9,072". */
+export function formatDollars(value: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "";
+  return Number(value).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+}
+
 /** "12.00" → "12", "2.50" → "2.5". */
 export function formatQty(value: string | null | undefined, unit = ""): string {
   if (value === null || value === undefined || value === "") return "";

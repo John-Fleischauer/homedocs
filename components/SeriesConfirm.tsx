@@ -7,7 +7,7 @@ type Ask = { changes: string[]; then: () => void };
 
 /**
  * The one modal confirm (John's answer to Q12): a write that goes back to a
- * series changes what every later project in it starts from, so it lists each
+ * upkeep changes what every later round starts from, so it lists each
  * change before it's made. Everything else confirms in place (ConfirmInline).
  *
  * `ask(changes, then)` opens it; render `dialog` once in the component. A
@@ -38,7 +38,7 @@ function SeriesDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  /* One of these per list on a project page, so the heading's id is unique. */
+  /* One of these per list on a job page, so the heading's id is unique. */
   const titleId = useId();
 
   useEffect(() => {
@@ -59,10 +59,10 @@ function SeriesDialog({
     >
       <div className="flex flex-col gap-3 p-4">
         <h2 id={titleId} className="text-[17px] font-semibold">
-          Update Series?
+          Change the Usual?
         </h2>
         <p className="text-sm text-ink-3">
-          The next project starts with these changes
+          The next round starts with these changes
         </p>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-[15px] text-ink-2">
           {asking?.changes.map((change, i) => (
@@ -88,7 +88,7 @@ function SeriesDialog({
               close();
             }}
           >
-            Update Series
+            Change
           </button>
         </div>
       </div>

@@ -1,27 +1,25 @@
 import Link from "next/link";
 import { HomeboxHere } from "@/components/HomeboxHere";
-import { DocumentsSection } from "@/components/DocumentsSection";
+import { History, HISTORY_SHOWN, OpenJobs } from "@/components/JobList";
 import { Lessons } from "@/components/Lessons";
-import { LinksSection } from "@/components/LinksSection";
-import { NoteList } from "@/components/NoteList";
-import { PhotoUpload } from "@/components/PhotoUpload";
-import { Photos } from "@/components/Photos";
+import { recordSections } from "@/components/record-sections";
+import { Sections } from "@/components/Sections";
+import { UpkeepList } from "@/components/UpkeepList";
 import { UseList } from "@/components/UseList";
-import { List, Row, Section } from "@/components/ui/Card";
-import { Icon } from "@/components/ui/icons";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { AddChip, List, Row, Section } from "@/components/ui/Card";
+import { EditLink, PageHeader } from "@/components/ui/PageHeader";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
-import { listAttachments } from "@/lib/files/attachments";
-import { lessons, listNotes } from "@/lib/notes/notes";
+import { listFixtureRows, takesOf } from "@/lib/fixtures/list";
 import { listUses } from "@/lib/parts/parts";
 import { getSpace } from "@/lib/places/places";
-import { listFixtures } from "@/lib/fixtures/fixtures";
-import { fixtureIcon } from "@/lib/fixtures/kind-labels";
+import { listJobs } from "@/lib/projects/jobs";
+import { lessonsAbout } from "@/lib/projects/lessons";
+import { listUpkeep } from "@/lib/projects/upkeep";
 import { editedBy } from "@/lib/web/attribution";
 import { viewer } from "@/lib/web/context";
-import { removeAttachmentAction } from "@/lib/web/shared-actions";
 
+/* A room: what is in it and what each thing takes, then what was done to it. */
 export default async function PlacePage({
   params,
 }: {
@@ -30,177 +28,157 @@ export default async function PlacePage({
   const { id } = await params;
   const { scope, user } = await viewer();
   const place = await getSpace(db, scope, id);
-  const [fixtures, uses, notes, photos, tips, edited] = await Promise.all([
-    listFixtures(db, scope, { spaceId: id }),
-    listUses(db, scope, { spaceId: id }),
-    listNotes(db, scope, { spaceId: id, limit: 20 }),
-    listAttachments(db, scope, { kind: "space", id }),
-    lessons(db, scope, { spaceId: id }),
-    editedBy(place),
-  ]);
   const canEdit = roleAtLeast(user.role, "member");
+  const [fixtures, uses, upkeep, open, done, tips, edited, extra] =
+    await Promise.all([
+      listFixtureRows(db, scope, { spaceId: id }),
+      listUses(db, scope, { spaceId: id }),
+      listUpkeep(db, scope, { spaceId: id }),
+      listJobs(db, scope, { spaceId: id, show: "open" }),
+      listJobs(db, scope, {
+        spaceId: id,
+        show: "done",
+        limit: HISTORY_SHOWN + 1,
+      }),
+      lessonsAbout(db, scope, { spaceId: id }),
+      editedBy(place),
+      recordSections({ owner: { kind: "space", id }, kind: "tag", canEdit }),
+    ]);
   const parent = place.path.at(-1);
+  const paintOnly = uses.every((u) => u.part.category === "paint");
 
   return (
     <>
       <PageHeader
         title={place.name}
         subtitle={
-          place.path.length
+          place.path.length > 1
             ? place.path.map((p) => p.name).join(" › ")
             : undefined
         }
         back={
           parent
             ? { href: `/places/${parent.id}`, label: parent.name }
-            : { href: "/places", label: "Places" }
+            : { href: "/places", label: "House" }
         }
-        actions={
-          canEdit ? (
-            <Link
-              href={`/places/${id}/edit`}
-              aria-label="Edit"
-              title="Edit"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line bg-card text-ink hover:bg-sunk"
-            >
-              <Icon name="edit" className="h-5 w-5" />
-            </Link>
-          ) : null
-        }
+        actions={canEdit ? <EditLink href={`/places/${id}/edit`} /> : null}
       />
 
+      <OpenJobs jobs={open} />
       <Lessons rows={tips} />
 
       {place.notes ? (
-        <p className="whitespace-pre-wrap px-1 text-[15px] text-ink-2">
+        <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-[15px] text-ink-2">
           {place.notes}
         </p>
       ) : null}
 
-      {place.children.length > 0 || canEdit ? (
+      {place.children.length ? (
         <Section
           title="Places Inside"
           action={
-            canEdit ? (
-              <Link
-                href={`/places/new?parent=${id}`}
-                className="text-sm text-accent"
-              >
-                Add Place
-              </Link>
-            ) : null
+            canEdit ? <Link href={`/places/new?parent=${id}`}>Add</Link> : null
           }
         >
-          {place.children.length ? (
-            <List>
-              {place.children.map((c) => (
-                <Row
-                  key={c.id}
-                  href={`/places/${c.id}`}
-                  icon="place"
-                  title={c.name}
-                />
-              ))}
-            </List>
-          ) : null}
+          <List>
+            {place.children.map((c) => (
+              <Row key={c.id} href={`/places/${c.id}`} title={c.name} />
+            ))}
+          </List>
         </Section>
       ) : null}
 
-      <Section
-        title="Fixtures"
-        action={
-          canEdit ? (
-            <Link
-              href={`/fixtures/new?space=${id}`}
-              className="text-sm text-accent"
-            >
-              Add Fixture
-            </Link>
-          ) : null
-        }
-      >
-        {fixtures.length ? (
+      {fixtures.length ? (
+        <Section
+          title="What’s Here"
+          action={
+            canEdit ? <Link href={`/fixtures/new?space=${id}`}>Add</Link> : null
+          }
+        >
           <List>
-            {fixtures.map((t) => (
+            {fixtures.map((f) => (
               <Row
-                key={t.id}
-                href={`/fixtures/${t.id}`}
-                icon={fixtureIcon(t)}
-                title={t.name}
-                detail={t.category || undefined}
+                key={f.id}
+                href={`/fixtures/${f.id}`}
+                title={f.name}
+                detail={f.category || undefined}
+                {...takesOf(f)}
               />
             ))}
           </List>
-        ) : null}
-      </Section>
-
-      {uses.length || canEdit ? (
-        <Section
-          title="Parts Used Here"
-          action={
-            canEdit ? (
-              <Link href={`/use?space=${id}`} className="text-sm text-accent">
-                Add Part
-              </Link>
-            ) : null
-          }
-        >
-          {uses.length ? <UseList uses={uses} show="part" /> : null}
         </Section>
       ) : null}
 
-      {notes.length || canEdit ? (
+      {uses.length ? (
         <Section
-          title="Log"
-          action={
-            <>
-              {notes.length > 5 ? (
-                <Link
-                  href={`/notes?space=${id}`}
-                  className="text-sm text-accent"
-                >
-                  All
-                </Link>
-              ) : null}
-              {canEdit ? (
-                <Link
-                  href={`/notes/new?space=${id}`}
-                  className="text-sm text-accent"
-                >
-                  Add Entry
-                </Link>
-              ) : null}
-            </>
-          }
+          title={paintOnly ? "Paint" : "Parts"}
+          action={canEdit ? <Link href={`/use?space=${id}`}>Add</Link> : null}
         >
-          {notes.length ? (
-            <NoteList rows={notes.slice(0, 5)} on={{ spaceId: id }} />
-          ) : null}
+          <UseList uses={uses} />
         </Section>
       ) : null}
 
-      <HomeboxHere spaceId={id} placeName={place.name} canEdit={canEdit} />
-      <DocumentsSection
-        owner={{ kind: "space", id }}
-        kind="tag"
-        canEdit={canEdit}
+      {upkeep.length ? (
+        <Section
+          title="Upkeep"
+          action={
+            canEdit ? <Link href={`/upkeep/new?space=${id}`}>Add</Link> : null
+          }
+        >
+          <UpkeepList rows={upkeep} />
+        </Section>
+      ) : null}
+
+      <History
+        jobs={done}
+        hide={{ place: place.name }}
+        more={`/work?show=done&space=${id}`}
       />
 
-      {photos.length || canEdit ? (
-        <Section title="Photos">
-          <div className="flex flex-col gap-3">
-            <Photos
-              items={photos}
-              remove={canEdit ? removeAttachmentAction : undefined}
-            />
-            {canEdit ? <PhotoUpload owner={`space:${id}`} /> : null}
-          </div>
-        </Section>
-      ) : null}
+      <HomeboxHere spaceId={id} placeName={place.name} canEdit={canEdit} />
 
-      <LinksSection owner={{ kind: "space", id }} canEdit={canEdit} />
+      <Sections
+        canEdit={canEdit}
+        items={[
+          ...[
+            {
+              key: "fixture",
+              label: "Fixture",
+              href: `/fixtures/new?space=${id}`,
+              has: fixtures.length > 0,
+            },
+            {
+              key: "part",
+              label: "Paint or Part",
+              href: `/use?space=${id}`,
+              has: uses.length > 0,
+            },
+            {
+              key: "upkeep",
+              label: "Upkeep",
+              href: `/upkeep/new?space=${id}`,
+              has: upkeep.length > 0,
+            },
+            {
+              key: "place",
+              label: "Place Inside",
+              href: `/places/new?parent=${id}`,
+              has: place.children.length > 0,
+            },
+          ]
+            .filter((x) => !x.has)
+            .map((x) => ({
+              key: x.key,
+              label: x.label,
+              empty: true,
+              node: null,
+              chip: <AddChip href={x.href}>{x.label}</AddChip>,
+            })),
+          ...extra,
+        ]}
+      />
 
-      <p className="mt-8 px-1 text-xs text-ink-3">{edited}</p>
+      <p className="mt-8 text-xs text-ink-3">{edited}</p>
     </>
   );
 }

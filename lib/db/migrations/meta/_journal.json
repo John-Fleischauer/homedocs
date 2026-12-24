@@ -78,6 +78,13 @@
       "when": 1795583744988,
       "tag": "0010_fixture_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798090720880,
+      "tag": "0011_jobs",
+      "breakpoints": true
     }
   ]
 }

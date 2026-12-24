@@ -1,60 +1,32 @@
 import { List, Row } from "./ui/Card";
-import type { IconName } from "./ui/icons";
 import type { UseView } from "@/lib/parts/parts";
 import { summarize, TEMPLATES } from "@/lib/parts/templates";
 import { formatQty } from "@/lib/web/format";
 
-/*
- * Part uses, from either side. On a fixture or place page each row is the part
- * ("A19 LED 2700K ×3"); on a part page each row is where it is used.
- */
-export function UseList({
-  uses,
-  show,
-}: {
-  uses: UseView[];
-  show: "part" | "owner";
-}) {
+/** What a part is used for on the left ("Walls, Eggshell"), which part on the right. */
+export function UseList({ uses }: { uses: UseView[] }) {
   return (
     <List>
       {uses.map((u) => {
-        const qty = formatQty(u.quantity, u.unit);
-        const needed = u.quantityNeeded
-          ? `actually needs ${formatQty(u.quantityNeeded, u.unit)}`
-          : "";
-        const where = [u.surface, u.finish].filter(Boolean).join(", ");
-        if (show === "part") {
-          return (
-            <Row
-              key={u.id}
-              href={`/parts/${u.part.id}`}
-              icon="part"
-              title={`${u.part.name}${qty ? ` · ${qty}` : ""}`}
-              detail={[
-                where,
-                needed,
-                summarize(u.part.category, u.part.fields) ||
-                  TEMPLATES[u.part.category].label,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            />
-          );
-        }
-        const icon: IconName = u.owner.kind === "fixture" ? "fixture" : "place";
+        const amount = u.quantityNeeded
+          ? `Needs ${formatQty(u.quantityNeeded, u.unit)}`
+          : formatQty(u.quantity, u.unit);
+        const kind = TEMPLATES[u.part.category].label;
+        const spec =
+          u.part.category === "paint"
+            ? u.part.fields.color_code
+            : summarize(u.part.category, u.part.fields);
         return (
           <Row
             key={u.id}
-            href={
-              u.owner.kind === "fixture"
-                ? `/fixtures/${u.owner.id}`
-                : `/places/${u.owner.id}`
-            }
-            icon={icon}
-            title={u.owner.name}
-            detail={[u.owner.path, where, qty, needed]
+            href={`/parts/${u.part.id}`}
+            title={u.surface || kind}
+            detail={[u.surface ? kind : "", u.finish, amount]
               .filter(Boolean)
               .join(" · ")}
+            value={u.part.name}
+            // A name made from its details already says them.
+            note={spec && !u.part.name.includes(spec) ? spec : undefined}
           />
         );
       })}

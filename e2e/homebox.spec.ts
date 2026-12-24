@@ -94,7 +94,7 @@ test("link a place to its Homebox location and add what is kept there", async ({
   await expect(page.getByRole("heading", { name: "Garage" })).toBeVisible();
 
   // The search starts from the place's own name.
-  await page.getByRole("button", { name: "Link Homebox Location" }).click();
+  await page.getByRole("button", { name: "Homebox" }).click();
   await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue(
     "Garage",
   );

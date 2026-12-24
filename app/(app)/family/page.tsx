@@ -67,7 +67,10 @@ export default async function FamilyPage() {
   ]);
   return (
     <>
-      <PageHeader title="Family" back={{ href: "/more", label: "More" }} />
+      <PageHeader
+        title="Family"
+        back={{ href: "/settings", label: "Settings" }}
+      />
       {awaiting.length ? (
         <Section title="Awaiting Placement">
           <p className="mb-2 px-1 text-sm text-ink-3">

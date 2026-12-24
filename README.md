@@ -8,7 +8,9 @@ Everything about our house, in one place. homedocs keeps the facts that fall bet
 - **What did we use, and what should we do next time?** "12 bags of mulch in the front bed — needed 3
   more." It comes back around next spring.
 - **Who do we call?** The plumber, the electrician, the HOA, with a call button.
-- **Projects:** the panel replacement, its quotes, and "add 2 outlets in the garage while he's here."
+- **Work:** jobs done and to do, from a changed bulb to the panel replacement with its quotes and
+  "add 2 outlets in the garage while he's here." Finishing one asks what it changed in the house.
+- **Upkeep:** what comes round again, how we do it, and a reminder only if you want one.
 - **The house guide:** shutoffs, people and the Wi-Fi for a housesitter, shared by an expiring link.
   Alarm codes show only at the house or with a PIN.
 - **Ask Claude:** an MCP connector, so you can ask "what bulb does the living room light take?"

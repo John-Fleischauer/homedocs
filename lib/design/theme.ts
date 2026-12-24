@@ -22,7 +22,7 @@ export const THEME_EVENT = "homedocs-theme";
 
 /** `--color-page` in each theme, for the browser bar and the manifest.
  *  test/design/contrast.test.ts checks them against app/globals.css. */
-export const PAGE_COLOR = { light: "#f6f5f2", dark: "#141412" } as const;
+export const PAGE_COLOR = { light: "#f9fafb", dark: "#111827" } as const;
 
 export function readTheme(): Theme {
   try {

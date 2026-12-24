@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
-import { Card, Section } from "@/components/ui/Card";
+import { logoutAction } from "@/app/(auth)/actions";
+import { buttonClass } from "@/components/ui/Button";
+import { Card, List, Row, Section } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -21,7 +23,7 @@ import { LinkPicker } from "@/components/LinkPicker";
 import { listIntegrations } from "@/lib/integrations/integrations";
 import { ConfirmInline } from "@/components/ConfirmInline";
 import { Icon } from "@/components/ui/icons";
-import { List } from "@/components/ui/Card";
+import { countAwaitingPlacement } from "@/lib/auth/users";
 import { listGrants } from "@/lib/oauth/grants";
 import { absoluteUrl } from "@/lib/web/urls";
 import { timeAgo } from "@/lib/web/format";
@@ -65,14 +67,32 @@ export default async function SettingsPage() {
     .select({ hash: users.passwordHash })
     .from(users)
     .where(eq(users.id, user.id));
+  const admin = user.role === "admin";
+  /* Someone a sign-on left waiting has no way in until an admin notices. */
+  const waiting = admin ? await countAwaitingPlacement() : 0;
   const seenAs = clientIp(await headers());
   const grants = await listGrants(db, user.id);
   const mcpUrl = absoluteUrl("/mcp");
-  const connected =
-    user.role === "admin" ? await listIntegrations(db, scope) : [];
+  const connected = admin ? await listIntegrations(db, scope) : [];
   return (
     <>
-      <PageHeader title="Settings" back={{ href: "/more", label: "More" }} />
+      <PageHeader
+        title="Settings"
+        subtitle={`Signed in as ${user.displayName}`}
+      />
+      <List>
+        {admin ? (
+          <>
+            <Row
+              href="/family"
+              title="Family"
+              note={waiting ? `${waiting} waiting for access` : undefined}
+            />
+            <Row href="/share" title="Share Links" />
+          </>
+        ) : null}
+        <Row href="/deleted" title="Recently Deleted" />
+      </List>
       <Section title="You">
         <Card className="flex flex-col gap-6 p-4">
           <NameForm action={nameAction} name={user.displayName} />
@@ -83,7 +103,7 @@ export default async function SettingsPage() {
           />
         </Card>
       </Section>
-      {user.role === "admin" ? (
+      {admin ? (
         <Section title="Home">
           <Card className="p-4">
             <HomeForm action={homeAction} initial={property} seenAs={seenAs} />
@@ -130,7 +150,7 @@ export default async function SettingsPage() {
           </div>
         ) : null}
       </Section>
-      {user.role === "admin" ? (
+      {admin ? (
         <Section title="Integrations">
           <p className="mb-2 px-1 text-sm text-ink-3">
             Link Homebox items and paperless documents
@@ -213,13 +233,18 @@ export default async function SettingsPage() {
           </div>
         </Section>
       ) : null}
-      {user.role === "admin" ? (
+      {admin ? (
         <Section title="Maintenance">
           <Card className="p-4">
             <RebuildSearch action={rebuildSearchAction} />
           </Card>
         </Section>
       ) : null}
+      <form action={logoutAction} className="mt-6">
+        <button type="submit" className={buttonClass("secondary", "w-full")}>
+          Sign Out
+        </button>
+      </form>
     </>
   );
 }

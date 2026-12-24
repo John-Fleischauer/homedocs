@@ -1,22 +1,17 @@
-import Link from "next/link";
-import { LinksSection } from "@/components/LinksSection";
-import { NoteList } from "@/components/NoteList";
-import { PhotoUpload } from "@/components/PhotoUpload";
-import { Photos } from "@/components/Photos";
+import { History, HISTORY_SHOWN, OpenJobs } from "@/components/JobList";
+import { recordSections } from "@/components/record-sections";
+import { Sections } from "@/components/Sections";
 import { Card, Facts, List, Pill, Section } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/icons";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { EditLink, PageHeader } from "@/components/ui/PageHeader";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
-import { listAttachments } from "@/lib/files/attachments";
-import { listNotes } from "@/lib/notes/notes";
+import { listJobs } from "@/lib/projects/jobs";
 import { getContact, telHref } from "@/lib/contacts/contacts";
 import { tradeLabeler } from "@/lib/contacts/trade-labels";
 import { getTradeGroups } from "@/lib/contacts/trades";
-import { DocumentsSection } from "@/components/DocumentsSection";
 import { editedBy } from "@/lib/web/attribution";
 import { viewer } from "@/lib/web/context";
-import { removeAttachmentAction } from "@/lib/web/shared-actions";
 
 export default async function ContactPage({
   params,
@@ -26,14 +21,23 @@ export default async function ContactPage({
   const { id } = await params;
   const { scope, user } = await viewer();
   const contact = await getContact(db, scope, id);
-  const [notes, photos, edited, groups] = await Promise.all([
-    listNotes(db, scope, { contactId: id, limit: 20 }),
-    listAttachments(db, scope, { kind: "contact", id }),
+  const canEdit = roleAtLeast(user.role, "member");
+  const [open, done, edited, groups, extra] = await Promise.all([
+    listJobs(db, scope, { contactId: id, show: "open" }),
+    listJobs(db, scope, {
+      contactId: id,
+      show: "done",
+      limit: HISTORY_SHOWN + 1,
+    }),
     editedBy(contact),
     getTradeGroups(db, scope),
+    recordSections({
+      owner: { kind: "contact", id },
+      kind: "correspondent",
+      canEdit,
+    }),
   ]);
   const label = tradeLabeler(groups);
-  const canEdit = roleAtLeast(user.role, "member");
 
   return (
     <>
@@ -41,22 +45,13 @@ export default async function ContactPage({
         title={contact.name}
         subtitle={contact.company || undefined}
         back={{ href: "/contacts", label: "Contacts" }}
-        actions={
-          canEdit ? (
-            <Link
-              href={`/contacts/${id}/edit`}
-              aria-label={`Edit ${contact.name}`}
-              title="Edit"
-              className="flex h-11 w-11 items-center justify-center rounded-control border border-line bg-card text-ink hover:bg-sunk"
-            >
-              <Icon name="edit" className="h-[18px] w-[18px]" />
-            </Link>
-          ) : null
-        }
+        actions={canEdit ? <EditLink href={`/contacts/${id}/edit`} /> : null}
       />
 
+      <OpenJobs jobs={open} />
+
       {contact.trades.length || contact.inGuide ? (
-        <div className="mb-4 flex flex-wrap gap-2">
+        <div className="mt-1 mb-3 flex flex-wrap gap-2">
           {contact.trades.map((t) => (
             <Pill key={t.trade} tone={t.preferred ? "accent" : "neutral"}>
               {t.preferred ? (
@@ -156,39 +151,13 @@ export default async function ContactPage({
         </Section>
       ) : null}
 
-      <Section
-        title="Log"
-        action={
-          canEdit ? (
-            <Link
-              href={`/notes/new?contact=${id}`}
-              className="-my-3 flex min-h-11 items-center px-1 text-sm text-accent"
-            >
-              Add Entry
-            </Link>
-          ) : null
-        }
-      >
-        {notes.length ? <NoteList rows={notes} /> : null}
-      </Section>
-
-      <DocumentsSection
-        owner={{ kind: "contact", id }}
-        kind="correspondent"
-        canEdit={canEdit}
+      <History
+        jobs={done}
+        hide={{ contact: contact.name }}
+        more={`/work?show=done&contact=${id}`}
       />
 
-      <Section title="Photos and Files">
-        <div className="flex flex-col gap-3">
-          <Photos
-            items={photos}
-            remove={canEdit ? removeAttachmentAction : undefined}
-          />
-          {canEdit ? <PhotoUpload owner={`contact:${id}`} /> : null}
-        </div>
-      </Section>
-
-      <LinksSection owner={{ kind: "contact", id }} canEdit={canEdit} />
+      <Sections canEdit={canEdit} items={extra} />
 
       <p className="mt-8 px-1 text-xs text-ink-3">{edited}</p>
     </>

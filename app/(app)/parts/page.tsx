@@ -1,11 +1,13 @@
-import { EmptyState, List, Row, Section } from "@/components/ui/Card";
+import { FilterSelect } from "@/components/FilterSelect";
+import { HouseHeader } from "@/components/HouseHeader";
 import { LinkButton } from "@/components/ui/Button";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { EmptyState, List, Row, Section } from "@/components/ui/Card";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
-import { listParts } from "@/lib/parts/parts";
+import { listPartRows } from "@/lib/parts/list";
 import {
   CATEGORIES,
+  isCategory,
   summarize,
   TEMPLATES,
   type Category,
@@ -28,52 +30,79 @@ function beyondName(
     .join(" · ");
 }
 
-export default async function PartsPage() {
+export default async function PartsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ kind?: string }>;
+}) {
   const { scope, user } = await viewer();
-  const rows = await listParts(db, scope);
+  const { kind: asked = "" } = await searchParams;
+  const kind = isCategory(asked) ? asked : null;
+  const rows = await listPartRows(db, scope);
   const canEdit = roleAtLeast(user.role, "member");
+  const groups = CATEGORIES.map((c) => ({
+    category: c,
+    rows: rows.filter((r) => r.category === c),
+  })).filter((g) => g.rows.length && (!kind || g.category === kind));
   return (
     <>
-      <PageHeader
-        title="Parts"
-        back={{ href: "/more", label: "More" }}
-        actions={
-          canEdit ? (
-            <LinkButton href="/parts/new" variant="primary">
-              Add Part
-            </LinkButton>
-          ) : null
-        }
-      />
-      {rows.length === 0 ? (
-        <EmptyState>No parts yet</EmptyState>
+      <HouseHeader current="parts" canEdit={canEdit && rows.length > 0} />
+      {rows.length ? (
+        <div className="flex">
+          {" "}
+          <FilterSelect
+            param="kind"
+            label="Kind"
+            all="All Kinds"
+            value={kind ?? ""}
+            options={CATEGORIES.map((c) => ({
+              value: c,
+              label: TEMPLATES[c].label,
+            }))}
+          />
+        </div>
+      ) : null}
+      {groups.length === 0 ? (
+        <div className="mt-3">
+          <EmptyState
+            action={
+              canEdit ? (
+                <LinkButton
+                  href={kind ? `/parts/new?category=${kind}` : "/parts/new"}
+                  variant="primary"
+                >
+                  Add Part
+                </LinkButton>
+              ) : null
+            }
+          >
+            {kind
+              ? `No ${TEMPLATES[kind].label.toLowerCase()} yet`
+              : "No parts yet"}
+          </EmptyState>
+        </div>
       ) : (
-        CATEGORIES.filter((c) => rows.some((r) => r.part.category === c)).map(
-          (c) => (
-            <Section key={c} title={TEMPLATES[c].label}>
-              <List>
-                {rows
-                  .filter((r) => r.part.category === c)
-                  .map(({ part, uses }) => (
-                    <Row
-                      key={part.id}
-                      href={`/parts/${part.id}`}
-                      icon="part"
-                      title={part.name}
-                      detail={[
-                        beyondName(part.name, part.category, part.fields),
-                        uses
-                          ? `Used in ${uses} place${uses === 1 ? "" : "s"}`
-                          : "Not used anywhere",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    />
-                  ))}
-              </List>
-            </Section>
-          ),
-        )
+        groups.map((g) => (
+          <Section key={g.category} title={TEMPLATES[g.category].label}>
+            <List>
+              {g.rows.map((p) => (
+                <Row
+                  key={p.id}
+                  href={`/parts/${p.id}`}
+                  title={p.name}
+                  detail={beyondName(p.name, g.category, p.fields) || undefined}
+                  note={
+                    p.usedIn.length === 0
+                      ? "Not Used"
+                      : p.usedIn.length === 1
+                        ? p.usedIn[0]
+                        : `${p.usedIn[0]} and ${p.usedIn.length - 1} more`
+                  }
+                />
+              ))}
+            </List>
+          </Section>
+        ))
       )}
     </>
   );
