@@ -43,7 +43,12 @@ export type JobRow = {
   quoteHigh: string | null;
   /** Materials' and updates' costs so far; the final cost is `cost`. */
   spent: string | null;
-  takes: { name: string; quantity: string | null; unit: string }[];
+  takes: {
+    supplyId: string | null;
+    name: string;
+    quantity: string | null;
+    unit: string;
+  }[];
 };
 
 export async function listJobs(
@@ -74,7 +79,7 @@ export async function listJobs(
         select m.cost as v from materials m where m.project_id = projects.id and m.deleted_at is null
         union all select l.cost from logs l where l.project_id = projects.id and l.deleted_at is null and l.moved_to_job_id is null
       ) costs) as spent,
-      coalesce((select json_agg(json_build_object('name', m.name, 'quantity', m.quantity::text, 'unit', m.unit) order by m.sort, m.created_at)
+      coalesce((select json_agg(json_build_object('supplyId', m.supply_id, 'name', m.name, 'quantity', m.quantity::text, 'unit', m.unit) order by m.sort, m.created_at)
         from materials m where m.project_id = projects.id and m.deleted_at is null), '[]') as takes
     from projects
     left join contacts c on c.id = projects.contact_id

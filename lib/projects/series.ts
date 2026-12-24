@@ -298,8 +298,10 @@ export async function updateSeries(
     await assertContact(tx, scope, input.contactId);
     await assertFixture(tx, scope, input.fixtureId);
     const patch: Partial<Series> = parseRhythm(input);
-    // A new rhythm starts clean: "later" was about the old one.
-    if (Object.keys(patch).length) patch.snoozedUntil = null;
+    // A new rhythm starts clean: "later" was about the old one. The edit form
+    // always sends the rhythm, so only a changed one counts.
+    if (Object.keys(diff(current!, patch).after).length)
+      patch.snoozedUntil = null;
     if (input.fixtureId !== undefined)
       patch.fixtureId = input.fixtureId || null;
     if (input.title !== undefined)

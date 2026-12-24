@@ -181,7 +181,10 @@ export async function houseFacts(
         for (const u of here.filter((u) => u.part.category === category)) {
           if (!s.inside) direct++;
           const value = `${s.kind}:${s.id}:${u.id}`;
-          if (m.quantity && Number(u.quantityNeeded) === Number(m.quantity))
+          if (
+            m.quantity &&
+            Number(u.quantityNeeded ?? u.quantity) === Number(m.quantity)
+          )
             same.add(value);
           replace.push({
             value,
@@ -206,9 +209,25 @@ export async function houseFacts(
         .filter(Boolean)
         .join(" · "),
       choices: [...replace, ...add],
-      // Which of a room's lights got the new bulb is for the person to say.
-      suggested: m.supplyId !== null && (direct > 0 || replace.length < 2),
+      /* Which of a room's lights got the new bulb, or which of its paints this
+         one is, is for the person to say. */
+      suggested:
+        m.supplyId !== null &&
+        (replace.length < 2 || (direct > 0 && same.size === 1)),
     });
+  }
+
+  /* Two parts can't both replace the same one: the second is offered the next,
+     and neither is ticked for them. */
+  const claimed = new Map<string, Fact>();
+  for (const fact of out) {
+    const other = claimed.get(fact.choices[0]!.value);
+    if (other && fact.choices[0]!.was) {
+      other.suggested = fact.suggested = false;
+      const free = fact.choices.findIndex((c) => !claimed.has(c.value));
+      if (free > 0) fact.choices.unshift(...fact.choices.splice(free, 1));
+    }
+    claimed.set(fact.choices[0]!.value, fact);
   }
   return out;
 }
@@ -243,6 +262,7 @@ export async function finishJob(
     const job = await getProject(tx, scope, id);
     const facts = await houseFacts(tx, scope, job);
     const changes: HouseChange[] = [];
+    const replaced = new Set<string>();
 
     for (const picked of input.facts ?? []) {
       // Only what was offered can be written: the choices are the check.
@@ -252,6 +272,11 @@ export async function finishJob(
         throw new ValidationError(
           "The house has changed since this page opened. Reload and try again.",
         );
+      if (choice.was && replaced.has(choice.value))
+        throw new ValidationError(
+          `Two parts can’t both replace ${choice.was} (${choice.label}). Pick another for one of them.`,
+        );
+      replaced.add(choice.value);
       changes.push(await writeFact(tx, scope, actor, job, fact, choice));
     }
     for (const { fixtureId, notes } of input.fixtureNotes ?? []) {
@@ -321,26 +346,30 @@ async function writeFact(
       .where(eq(materials.id, line.id));
   }
   const part = await getPart(tx, scope, supplyId);
-  const old =
-    useId === "-"
-      ? undefined
-      : (
-          await listUses(
-            tx,
-            scope,
-            kind === "fixture" ? { fixtureId: ownerId } : { spaceId: ownerId },
-          )
-        ).find((u) => u.id === useId);
-  await addUse(tx, scope, actor, {
-    supplyId,
-    fixtureId: kind === "fixture" ? ownerId : null,
-    spaceId: kind === "space" ? ownerId : null,
-    surface: old?.surface,
-    finish: old?.finish,
-    // How many it holds is a fact about the fixture; a spare or two in this job isn't.
-    quantity: old?.quantity ?? line.quantity ?? undefined,
-    unit: line.unit || undefined,
-  });
+  const here = await listUses(
+    tx,
+    scope,
+    kind === "fixture" ? { fixtureId: ownerId } : { spaceId: ownerId },
+  );
+  const old = here.find((u) => u.id === useId);
+  // How many it holds is a fact about the fixture; a spare or two in this job isn't.
+  const counted = old && (old.quantity || old.quantityNeeded) ? old : null;
+  // Two lines of the same part (one for the stairs, one for the deck) list it once.
+  const listed = here.some(
+    (u) => u.supplyId === supplyId && u.surface === (old?.surface ?? ""),
+  );
+  if (!listed)
+    await addUse(tx, scope, actor, {
+      supplyId,
+      fixtureId: kind === "fixture" ? ownerId : null,
+      spaceId: kind === "space" ? ownerId : null,
+      surface: old?.surface,
+      finish: old?.finish,
+      notes: old?.notes,
+      quantity: (counted ? counted.quantity : line.quantity) ?? undefined,
+      quantityNeeded: counted?.quantityNeeded ?? undefined,
+      unit: (counted ? counted.unit : line.unit) || undefined,
+    });
   if (old) await removeUse(tx, scope, actor, old.id);
   return { what: choice.label, was: old?.part.name ?? "", now: part.name };
 }

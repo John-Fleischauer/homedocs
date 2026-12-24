@@ -103,6 +103,55 @@ test("a different bulb asks before it changes the house", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("a filter with its own upkeep: Replaced It is a round, and counts", async ({
+  page,
+}) => {
+  await create(
+    page,
+    "/parts/new?category=filter",
+    { f_size: "16x25x1" },
+    "Add Part",
+  );
+  await expect(page.getByRole("heading", { name: /16x25x1/ })).toBeVisible();
+  await page.goto("/fixtures/new");
+  await page.locator("[name=name]").fill("Air handler");
+  await page.getByRole("button", { name: "Add Fixture" }).click();
+  await page.getByRole("link", { name: "What It Takes" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "16x25x1 filter — 16x25x1" });
+  await page.getByRole("button", { name: "Add Part" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Air handler", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Upkeep", exact: true }).click();
+  await page.locator("[name=title]").fill("Swap the filter");
+  await page.getByRole("button", { name: "What It Takes" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "16x25x1 filter" });
+  await page.getByRole("textbox", { name: "How Many" }).fill("1.5");
+  await expect(page.getByRole("textbox", { name: "How Many" })).toHaveValue(
+    "1.5",
+  );
+  await page.getByRole("textbox", { name: "How Many" }).fill("1");
+  await page.getByRole("button", { name: "Add Upkeep" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Swap the filter" }),
+  ).toBeVisible();
+
+  await page.goto("/fixtures");
+  await page.getByRole("link", { name: /Air handler/ }).click();
+  await page.getByRole("link", { name: "Replaced It" }).click();
+  await expect(page).toHaveURL(/upkeep=/);
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: /^Air handler/ }).click();
+  await expect(page.getByText(/Last replaced/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Swap the filter \d{4}/ }),
+  ).toBeVisible();
+});
+
 test("Add Job starts from the page it is pressed on", async ({ page }) => {
   await page.goto("/places");
   await page.getByRole("link", { name: "Living room" }).click();

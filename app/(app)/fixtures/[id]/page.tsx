@@ -234,11 +234,11 @@ async function TakesCard({
     ? `Needs ${formatQty(use.quantityNeeded, use.unit)}`
     : formatQty(use.quantity, use.unit);
   const last = done.find((j) =>
-    j.takes.some((t) => t.name === use.part.name),
+    j.takes.some((t) => t.supplyId === use.part.id),
   )?.doneOn;
   /* The upkeep that replaces it, when there is one: that round is what "Replaced It" is. */
   const round = upkeep.find((u) =>
-    u.takes.some((t) => t.name === use.part.name),
+    u.takes.some((t) => t.supplyId === use.part.id),
   );
   return (
     <Card className="px-3 py-3">
@@ -290,9 +290,11 @@ async function TakesCard({
           {canEdit ? (
             <LinkButton
               href={
-                round
-                  ? `/work/new?upkeep=${round.id}&did=done`
-                  : `/work/new?fixture=${fixtureId}&part=${use.part.id}&did=done`
+                round?.openRoundId
+                  ? `/work/${round.openRoundId}/finish`
+                  : round
+                    ? `/work/new?upkeep=${round.id}&did=done`
+                    : `/work/new?fixture=${fixtureId}&part=${use.part.id}&did=done`
               }
               variant="primary"
               className="min-w-0 flex-1 basis-32"

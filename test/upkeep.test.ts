@@ -5,7 +5,11 @@
 
 import { describe, expect, it } from "vitest";
 import { addJob } from "../lib/projects/jobs";
-import { createSeries, snoozeSeries } from "../lib/projects/series";
+import {
+  createSeries,
+  snoozeSeries,
+  updateSeries,
+} from "../lib/projects/series";
 import {
   dueLabel,
   listUpkeep,
@@ -46,6 +50,15 @@ describe("when upkeep is due", () => {
     // Never done: the season it was written down in, or the next.
     expect(nextDue(spring, null, "2026-04-10")).toBe("2026-03-01");
     expect(nextDue(spring, null, "2026-07-10")).toBe("2027-03-01");
+  });
+
+  it("counts anything done once its reminder had come", () => {
+    const early = { ...spring, remind: "ahead", remindDays: 90 } as const;
+    expect(nextDue(early, "2026-12-05", "2020-01-01")).toBe("2028-03-01");
+    // Reminded only when due: December's is still last season's.
+    expect(
+      nextDue({ ...early, remind: "due" }, "2026-12-05", "2020-01-01"),
+    ).toBe("2027-03-01");
   });
 
   it("is never due with no set time", () => {
@@ -126,6 +139,25 @@ describe("what Home hears about", () => {
     expect(await upkeepDue(db, scope)).toHaveLength(1);
     await snoozeSeries(db, scope, member, row.id);
     expect(await upkeepDue(db, scope)).toEqual([]);
+
+    // The edit form sends the timing back as it was: still waiting.
+    const same = {
+      usually: "every",
+      everyCount: "1",
+      everyUnit: "week",
+      remind: "ahead",
+    };
+    await updateSeries(db, scope, member, row.id, {
+      ...same,
+      howTo: "Arrow points at the blower.",
+      remindDays: "30",
+    });
+    expect(await upkeepDue(db, scope)).toEqual([]);
+    await updateSeries(db, scope, member, row.id, {
+      ...same,
+      remindDays: "20",
+    });
+    expect(await upkeepDue(db, scope)).toHaveLength(1);
   });
 });
 

@@ -23,7 +23,7 @@ export function UseForm({
   parts: PartOption[];
   owner: { kind: "fixture" | "place"; id: string };
 }) {
-  const [selected, setSelected] = useState(parts[0]?.id ?? "");
+  const [selected, setSelected] = useState("");
   const part = useMemo(
     () => parts.find((p) => p.id === selected),
     [parts, selected],
@@ -43,6 +43,7 @@ export function UseForm({
           onChange={(e) => setSelected(e.target.value)}
           required
         >
+          <option value="">Choose Part</option>
           {parts.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}

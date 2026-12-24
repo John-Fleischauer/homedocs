@@ -96,8 +96,10 @@ export async function createJobAction(
       return db.transaction(async (tx) => {
         const job = await addJob(tx, scope, actor, {
           ...rest,
-          // A round takes its places and who from the upkeep unless it says otherwise.
-          ...(rest.seriesId ? { spaceIds: undefined } : {}),
+          // A round is about whatever its upkeep is; the form doesn't ask again.
+          ...(rest.seriesId
+            ? { spaceIds: undefined, fixtureIds: undefined }
+            : {}),
           takes:
             partId || partName
               ? [{ supplyId: partId, name: partName, quantity, unit }]

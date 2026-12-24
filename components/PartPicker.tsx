@@ -24,8 +24,9 @@ export function PartPicker({
   taken: Set<string>;
   partId: string;
   setPartId: (id: string) => void;
-  quantity: number;
-  setQuantity: (n: number) => void;
+  /** As typed, so "1.5" can be: "1." is on the way there. */
+  quantity: string;
+  setQuantity: (n: string) => void;
   onRemove: () => void;
 }) {
   const typing = partId === NEW_PART || options.parts.length === 0;
@@ -33,6 +34,7 @@ export function PartPicker({
   const here = options.parts.filter((p) => taken.has(p.label));
   const kinds = [...new Set(rest.map((p) => p.kind))];
   const part = options.parts.find((p) => p.id === partId);
+  const count = Number(quantity) || 0;
   const step =
     "flex h-11 w-11 shrink-0 items-center justify-center text-ink-2 hover:bg-sunk disabled:opacity-50";
   return (
@@ -91,8 +93,8 @@ export function PartPicker({
             type="button"
             aria-label="One Fewer"
             className={step}
-            disabled={quantity <= 1}
-            onClick={() => setQuantity(Math.max(1, quantity - 1))}
+            disabled={count <= 1}
+            onClick={() => setQuantity(String(Math.max(1, count - 1)))}
           >
             <Icon name="minus" className="h-4 w-4" />
           </button>
@@ -100,17 +102,15 @@ export function PartPicker({
             name="quantity"
             aria-label="How Many"
             inputMode="decimal"
-            value={quantity || ""}
-            onChange={(e) =>
-              setQuantity(Math.max(0, Number(e.target.value) || 0))
-            }
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value.replace(/[^\d.]/g, ""))}
             className="h-11 w-14 border-x border-line bg-card text-center text-[16px] text-ink focus:outline-2 focus:-outline-offset-2 focus:outline-accent"
           />
           <button
             type="button"
             aria-label="One More"
             className={step}
-            onClick={() => setQuantity(quantity + 1)}
+            onClick={() => setQuantity(String(count + 1))}
           >
             <Icon name="plus" className="h-4 w-4" />
           </button>

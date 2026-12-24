@@ -35,7 +35,7 @@ export default async function EditUpkeepPage({
           title: upkeep.title,
           howTo: upkeep.howTo,
           contactId: upkeep.contactId,
-          fixtureId: upkeep.fixtureId,
+          fixtureId: upkeep.fixture?.id ?? null,
           spaceIds: upkeep.places.map((p) => p.id),
           season: upkeep.season,
           everyCount: upkeep.everyCount,

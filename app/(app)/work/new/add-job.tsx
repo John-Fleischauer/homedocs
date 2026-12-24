@@ -83,7 +83,7 @@ export function AddJob({
     return part
       ? {
           id: part.id,
-          quantity: Math.max(1, Math.round(Number(takes.quantity ?? 1)) || 1),
+          quantity: takes.quantity ? String(Number(takes.quantity)) : "1",
         }
       : null;
   };
@@ -93,12 +93,14 @@ export function AddJob({
         quantity:
           fixtureId && usual(fixtureId)?.id === initial.partId
             ? usual(fixtureId)!.quantity
-            : 1,
+            : "1",
       }
     : null;
   const [partId, setPartId] = useState(first?.id ?? "");
-  const [quantity, setQuantity] = useState(first?.quantity ?? 1);
+  const [quantity, setQuantity] = useState(first?.quantity ?? "1");
   const [withPart, setWithPart] = useState(Boolean(first));
+  /* The part is there because the fixture takes it, not because somebody picked it. */
+  const [filled, setFilled] = useState(Boolean(first && fixtureId));
   const part = options.parts.find((p) => p.id === partId);
   /* The parts it takes now, then everything else we know about. */
   const taken = new Set(fixture?.takes.map((t) => t.name));
@@ -111,7 +113,7 @@ export function AddJob({
       done: state === "done",
       where: whereName,
       part: withPart ? part : null,
-      quantity,
+      quantity: Number(quantity) || 1,
     });
   const title = typed ?? suggested;
 
@@ -122,6 +124,8 @@ export function AddJob({
   const files = useRef<HTMLInputElement>(null);
   const [photos, setPhotos] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  /* Saved, and on the way to the job: a second tap would save it again. */
+  const [leaving, setLeaving] = useState(false);
   /* The job was saved but a photo wasn't: go to it, where it can be added again. */
   const [saved, setSaved] = useState<{ to: string; error: string } | null>(
     null,
@@ -149,23 +153,27 @@ export function AddJob({
         setPartId(u.id);
         setQuantity(u.quantity);
         setWithPart(true);
+        setFilled(true);
       }
     }
   };
   const pickWhere = (next: string) => {
     setWhere(next);
     if (next) setChanging(false);
-    // A part filled in from the last fixture isn't what this one takes.
+    /* A part filled in from the last fixture isn't what this one takes; one
+       somebody picked, or came here from, stays. */
     const u = next.startsWith("fixture:") ? usual(next.slice(8)) : null;
-    if (kind === "replace") {
+    if (kind === "replace" && (filled || !partId)) {
       setPartId(u?.id ?? "");
-      setQuantity(u?.quantity ?? 1);
+      setQuantity(u?.quantity ?? "1");
       setWithPart(Boolean(u));
+      setFilled(Boolean(u));
     }
   };
 
   const onSuccess = async (result: ActionResult) => {
     const to = result.to ?? `/work/${result.id}`;
+    setLeaving(true);
     if (photos.length && result.id) {
       setUploading(true);
       try {
@@ -317,7 +325,10 @@ export function AddJob({
           options={options}
           taken={taken}
           partId={partId}
-          setPartId={setPartId}
+          setPartId={(id) => {
+            setPartId(id);
+            setFilled(false);
+          }}
           quantity={quantity}
           setQuantity={setQuantity}
           onRemove={() => setWithPart(false)}
@@ -435,7 +446,7 @@ export function AddJob({
       )}
 
       <div className="sticky bottom-0 -mx-4 mt-auto border-t border-line bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:mt-0 md:border-0 md:bg-page md:px-0">
-        <SubmitButton className="w-full md:w-auto">
+        <SubmitButton className="w-full md:w-auto" disabled={leaving}>
           {uploading ? "Adding Photos…" : "Save"}
         </SubmitButton>
       </div>

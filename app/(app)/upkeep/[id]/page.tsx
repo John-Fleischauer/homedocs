@@ -57,10 +57,16 @@ export default async function UpkeepItemPage({
   const open = upkeep.projects.find(
     (p) => p.status !== "done" && p.status !== "dropped",
   );
-  const past = upkeep.projects.filter((p) => p !== open);
+  // A round that was dropped has no day it was done, so it goes by when it was added.
+  const day = (p: (typeof upkeep.projects)[number]) =>
+    p.doneOn ?? localDay(p.createdAt);
+  const past = upkeep.projects
+    .filter((p) => p !== open)
+    .sort((a, b) => day(b).localeCompare(day(a)));
+  const newest = past.find((p) => p.status === "done");
   // Only the newest round's: older ones either made it into How We Do It or didn't matter.
   const tips = lessons
-    .filter((l) => l.jobId === past[0]?.id && !upkeep.howTo.includes(l.text))
+    .filter((l) => l.jobId === newest?.id && !upkeep.howTo.includes(l.text))
     .slice(0, 3);
 
   return (

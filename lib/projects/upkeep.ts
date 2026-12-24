@@ -104,7 +104,7 @@ function addTo(day: string, count: number, unit: RepeatUnit | "day"): string {
  * done" when it never has been: the day it was written down.
  */
 export function nextDue(
-  rhythm: Rhythm,
+  rhythm: Rhythm & Partial<Pick<Row, "remind" | "remindDays">>,
   lastDone: string | null,
   since: string,
 ): string | null {
@@ -114,13 +114,18 @@ export function nextDue(
   if (!season) return null;
   const start = (year: number) =>
     `${year}-${String(season.month).padStart(2, "0")}-01`;
+  /* Done up to six weeks early still counts as this season's, and so does
+     anything done once its reminder had come. */
+  const early = Math.max(
+    45,
+    rhythm.remind === "ahead" ? (rhythm.remindDays ?? 0) : 0,
+  );
   const year = Number((lastDone ?? since).slice(0, 4));
   for (let y = year - 1; ; y++) {
     const from = start(y);
     const end = addTo(from, 3, "month");
     if (lastDone) {
-      // Done up to six weeks early still counts as this season's.
-      if (addTo(from, -45, "day") > lastDone) return from;
+      if (addTo(from, -early, "day") > lastDone) return from;
     } else if (end > since) return from;
   }
 }
@@ -195,7 +200,12 @@ export type UpkeepRow = {
   rounds: number;
   /** A round being worked on now. */
   openRoundId: string | null;
-  takes: { name: string; quantity: string | null; unit: string }[];
+  takes: {
+    supplyId: string | null;
+    name: string;
+    quantity: string | null;
+    unit: string;
+  }[];
   since: string;
   due: string | null;
   /** Home should say so today. */
@@ -221,7 +231,7 @@ export async function listUpkeep(
       (select count(*)::int from projects j where j.series_id = s.id and j.deleted_at is null) as rounds,
       (select j.id from projects j where j.series_id = s.id and j.deleted_at is null
         and j.status not in ('done', 'dropped') order by j.created_at desc limit 1) as "openRoundId",
-      coalesce((select json_agg(json_build_object('name', m.name, 'quantity', m.quantity::text, 'unit', m.unit) order by m.sort, m.created_at)
+      coalesce((select json_agg(json_build_object('supplyId', m.supply_id, 'name', m.name, 'quantity', m.quantity::text, 'unit', m.unit) order by m.sort, m.created_at)
         from materials m where m.series_id = s.id and m.deleted_at is null), '[]') as takes
     from project_series s
     left join fixtures f on f.id = s.fixture_id and f.deleted_at is null

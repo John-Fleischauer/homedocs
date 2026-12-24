@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { createFixture, getFixture } from "../lib/fixtures/fixtures";
 import { listFixtureRows } from "../lib/fixtures/list";
 import { listPartRows } from "../lib/parts/list";
-import { addUse, createPart, listUses } from "../lib/parts/parts";
+import { addUse, createPart, listUses, updateUse } from "../lib/parts/parts";
 import { createSpace } from "../lib/places/places";
 import { finishJob, houseFacts } from "../lib/projects/finish";
 import { addJob, doneRound, jobSummary, listJobs } from "../lib/projects/jobs";
@@ -176,6 +176,73 @@ describe("jobs", () => {
       "A pendant",
       "Kitchen",
     ]);
+  });
+
+  it("goes by how many a light holds when nobody wrote what it needs", async () => {
+    const { scope, member, cans, led, light, bulb } = await kitchen();
+    const pendants = await light("A pendant");
+    await addUse(db, scope, member, {
+      fixtureId: pendants.id,
+      supplyId: (await bulb("Globe")).id,
+      quantity: "3",
+    });
+    const { id } = await addJob(db, scope, member, {
+      title: "New bulbs",
+      status: "in_progress",
+      fixtureIds: [pendants.id, cans.id],
+      takes: [{ supplyId: led.id, quantity: "6" }],
+    });
+    const [fact] = await houseFacts(db, scope, await getProject(db, scope, id));
+    expect(fact).toMatchObject({ suggested: true });
+    expect(fact!.choices[0]).toMatchObject({ label: "Can lights" });
+  });
+
+  it("keeps the amount needed and the notes when a part is swapped", async () => {
+    const { scope, member, cans, led } = await kitchen();
+    const [before] = await listUses(db, scope, { fixtureId: cans.id });
+    await updateUse(db, scope, member, before!.id, {
+      quantity: "",
+      quantityNeeded: "7",
+      notes: "One is behind the fan",
+    });
+    const { id } = await addJob(db, scope, member, {
+      title: "New bulbs",
+      status: "in_progress",
+      fixtureIds: [cans.id],
+      takes: [{ supplyId: led.id, quantity: "10" }],
+    });
+    const [fact] = await houseFacts(db, scope, await getProject(db, scope, id));
+    await finishJob(db, scope, member, id, {
+      facts: [
+        { materialId: fact!.materialId, choice: fact!.choices[0]!.value },
+      ],
+    });
+    const [after] = await listUses(db, scope, { fixtureId: cans.id });
+    expect(after!.part.name).toBe("LED");
+    expect(Number(after!.quantityNeeded)).toBe(7);
+    expect(after!.quantity).toBeNull();
+    expect(after!.notes).toBe("One is behind the fan");
+  });
+
+  it("won’t let two parts replace the same one", async () => {
+    const { scope, member, cans, led, bulb } = await kitchen();
+    const other = await bulb("Smart bulb");
+    const { id } = await addJob(db, scope, member, {
+      title: "New bulbs",
+      status: "in_progress",
+      fixtureIds: [cans.id],
+      takes: [{ supplyId: led.id }, { supplyId: other.id }],
+    });
+    const facts = await houseFacts(db, scope, await getProject(db, scope, id));
+    expect(facts.map((f) => f.suggested)).toEqual([false, false]);
+    expect(facts[1]!.choices[0]!.value).not.toBe(facts[0]!.choices[0]!.value);
+    const same = facts[0]!.choices[0]!.value;
+    await expect(
+      finishJob(db, scope, member, id, {
+        facts: facts.map((f) => ({ materialId: f.materialId, choice: same })),
+      }),
+    ).rejects.toThrow(/can’t both replace Old bulb/);
+    expect((await getProject(db, scope, id)).status).toBe("in_progress");
   });
 
   it("refuses a choice the page never offered, and another home’s job", async () => {

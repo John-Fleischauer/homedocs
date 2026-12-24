@@ -71,7 +71,7 @@ export function UpkeepForm({
   const fixture = options.fixtures.find((f) => f.id === fixtureId);
   const [withPart, setWithPart] = useState(Boolean(initial?.partId));
   const [partId, setPartId] = useState(initial?.partId ?? "");
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState("1");
   const [usually, setUsually] = useState(
     initial?.season ?? (initial?.everyCount ? EVERY : ""),
   );
