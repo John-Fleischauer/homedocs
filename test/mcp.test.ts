@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { createNote } from "../lib/notes/notes";
+import { addJob } from "../lib/projects/jobs";
 import { addUse, createPart } from "../lib/parts/parts";
 import { createContact } from "../lib/contacts/contacts";
 import { createSpace } from "../lib/places/places";
@@ -65,11 +65,11 @@ async function seeded() {
     quantity: "12",
     quantityNeeded: "15",
   });
-  await createNote(db, scope, member, {
+  await addJob(db, scope, member, {
     title: "Spring mulch",
-    spaceId: bed.id,
-    supplyId: mulch.id,
-    quantity: "12",
+    status: "done",
+    spaceIds: [bed.id],
+    takes: [{ supplyId: mulch.id, quantity: "12" }],
     nextTime: "Needed 3 more bags",
   });
   await createContact(db, scope, member, {
@@ -188,7 +188,7 @@ describe("mcp", () => {
     expect(r.isError).toBeFalsy();
     const [row] = [
       ...(await db.execute(
-        sql`select source from audit_log where entity_type = 'log' order by id desc limit 1`,
+        sql`select source from audit_log where entity_type = 'project' order by id desc limit 1`,
       )),
     ];
     expect(row).toMatchObject({ source: "mcp" });

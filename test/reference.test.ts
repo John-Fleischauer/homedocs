@@ -15,7 +15,8 @@ import {
   removeUse,
   updatePart,
 } from "../lib/parts/parts";
-import { comingUp, createNote } from "../lib/notes/notes";
+import { addJob } from "../lib/projects/jobs";
+import { lessonsAbout, remindersDue } from "../lib/projects/lessons";
 import {
   createContact,
   preferredByTrade,
@@ -171,21 +172,28 @@ describe("places, fixtures and parts", () => {
       quantity: "12",
       quantityNeeded: "15",
     });
-    const nextYear = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+    const soon = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 10);
-    await createNote(db, scope, member, {
+    await addJob(db, scope, member, {
       title: "Spring mulch",
-      spaceId: bed.id,
-      supplyId: mulch.id,
-      quantity: "12",
-      unit: "bag",
+      status: "done",
+      spaceIds: [bed.id],
+      takes: [{ supplyId: mulch.id, quantity: "12", unit: "bag" }],
       nextTime: "Needed 3 more bags",
-      remindAfter: nextYear,
+      remindAfter: soon,
     });
-    const upcoming = await comingUp(db, scope);
-    expect(upcoming.map((r) => r.note.title)).toEqual(["Spring mulch"]);
-    expect(upcoming[0]!.supplyName).toBe("Brown hardwood mulch");
+    const [lesson] = await lessonsAbout(db, scope, { spaceId: bed.id });
+    expect(lesson).toMatchObject({
+      title: "Spring mulch",
+      text: "Needed 3 more bags",
+    });
+    // Not before its day: a reminder that shows up early gets ignored.
+    expect(await remindersDue(db, scope)).toEqual([]);
+    const later = new Date(Date.now() + 11 * 24 * 60 * 60 * 1000);
+    expect((await remindersDue(db, scope, later)).map((r) => r.title)).toEqual([
+      "Spring mulch",
+    ]);
   });
 
   it("knows our plumber: one preferred contact per trade", async () => {

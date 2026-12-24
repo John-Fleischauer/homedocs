@@ -8,7 +8,7 @@
  * the history of a room still says what the walls used to be.
  */
 
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { recordAudit } from "../core/audit";
 import { inTransaction, liveIn } from "../core/internal";
 import {
@@ -19,7 +19,13 @@ import {
   type Executor,
   type PropertyScope,
 } from "../core/types";
-import { materials, projects, supplies, type HouseChange } from "../db/schema";
+import {
+  fixtures,
+  materials,
+  projects,
+  supplies,
+  type HouseChange,
+} from "../db/schema";
 import { updateFixture } from "../fixtures/fixtures";
 import {
   addUse,
@@ -52,7 +58,13 @@ export type Fact = {
 };
 
 type Job = Awaited<ReturnType<typeof getProject>>;
-type Spot = { kind: "fixture" | "space"; id: string; name: string };
+type Spot = {
+  kind: "fixture" | "space";
+  id: string;
+  name: string;
+  /** Not on the job itself: a fixture in one of its rooms. */
+  inside?: boolean;
+};
 
 /* Paint and mulch belong to a room or a bed; a bulb or a filter to what holds it. */
 const ON_PLACES: Category[] = ["paint", "landscaping"];
@@ -75,7 +87,7 @@ function spots(job: Job, spaceId: string | null, spaceName: string | null) {
   return out;
 }
 
-const useLabel = (u: Pick<UseView, "surface" | "finish">) =>
+const labelOf = (u: Pick<UseView, "surface" | "finish">) =>
   [u.surface, u.finish].filter(Boolean).join(", ");
 
 /** What finishing this job could change about the house. Empty for a like-for-like swap. */
@@ -97,6 +109,31 @@ export async function houseFacts(
     return rows;
   };
 
+  // A job on a room changes what is in it: the kitchen's new bulbs go in its lights.
+  const rooms = [
+    ...new Set([
+      ...job.places.map((p) => p.id),
+      ...job.materials.flatMap((m) => (m.spaceId ? [m.spaceId] : [])),
+    ]),
+  ];
+  const within = rooms.length
+    ? await exec
+        .select({
+          id: fixtures.id,
+          name: fixtures.name,
+          spaceId: fixtures.spaceId,
+        })
+        .from(fixtures)
+        .where(
+          and(
+            eq(fixtures.propertyId, scope.propertyId),
+            isNull(fixtures.deletedAt),
+            inArray(fixtures.spaceId, rooms),
+          ),
+        )
+        .orderBy(asc(fixtures.name))
+    : [];
+
   const out: Fact[] = [];
   for (const m of job.materials) {
     const [part] = m.supplyId
@@ -108,31 +145,56 @@ export async function houseFacts(
     if (m.supplyId && !part) continue;
     const category = part?.category ?? null;
     const onPlace = category !== null && ON_PLACES.includes(category);
-    const candidates = spots(job, m.spaceId, m.spaceName).sort((a, b) => {
+    const own = spots(job, m.spaceId, m.spaceName).sort((a, b) => {
       // The line's own place first, then where this kind of part belongs.
       const score = (s: Spot) =>
         (s.id === m.spaceId ? 0 : 2) +
         ((s.kind === "space") === onPlace ? 0 : 1);
       return score(a) - score(b);
     });
+    const candidates: Spot[] = [
+      ...own,
+      ...within
+        .filter((f) => !onPlace && !own.some((s) => s.id === f.id))
+        // A line that says its room means that room's fixtures.
+        .filter((f) => !m.spaceId || f.spaceId === m.spaceId)
+        .map((f) => ({
+          kind: "fixture" as const,
+          id: f.id,
+          name: f.name,
+          inside: true,
+        })),
+    ];
 
     let known = false;
     const replace: FactChoice[] = [];
     const add: FactChoice[] = [];
+    /* Six new bulbs: the light that takes six comes first. */
+    const same = new Set<string>();
+    let direct = 0;
     for (const s of candidates) {
       const here = await usesOf(s);
       if (m.supplyId && here.some((u) => u.supplyId === m.supplyId))
         known = true;
       // "Other" parts have nothing in common, so one never replaces another.
       if (category && category !== "other")
-        for (const u of here.filter((u) => u.part.category === category))
+        for (const u of here.filter((u) => u.part.category === category)) {
+          if (!s.inside) direct++;
+          const value = `${s.kind}:${s.id}:${u.id}`;
+          if (m.quantity && Number(u.quantityNeeded) === Number(m.quantity))
+            same.add(value);
           replace.push({
-            value: `${s.kind}:${s.id}:${u.id}`,
-            label: [s.name, useLabel(u)].filter(Boolean).join(", "),
+            value,
+            label: [s.name, labelOf(u)].filter(Boolean).join(", "),
             was: u.part.name,
           });
-      add.push({ value: `${s.kind}:${s.id}:-`, label: s.name, was: "" });
+        }
+      if (!s.inside)
+        add.push({ value: `${s.kind}:${s.id}:-`, label: s.name, was: "" });
     }
+    replace.sort(
+      (a, b) => Number(same.has(b.value)) - Number(same.has(a.value)),
+    );
     if (known || add.length === 0) continue;
     out.push({
       materialId: m.id,
@@ -144,7 +206,8 @@ export async function houseFacts(
         .filter(Boolean)
         .join(" · "),
       choices: [...replace, ...add],
-      suggested: m.supplyId !== null,
+      // Which of a room's lights got the new bulb is for the person to say.
+      suggested: m.supplyId !== null && (direct > 0 || replace.length < 2),
     });
   }
   return out;

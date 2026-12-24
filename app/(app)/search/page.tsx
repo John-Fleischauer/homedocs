@@ -1,33 +1,37 @@
 import { SearchBox } from "@/components/SearchBox";
 import { EmptyState, List, Row } from "@/components/ui/Card";
-import type { IconName } from "@/components/ui/icons";
 import { db } from "@/lib/db";
 import { KIND_PATH, search, type SearchKind } from "@/lib/search/search";
+import { isCategory, TEMPLATES } from "@/lib/parts/templates";
+import { SPACE_KINDS } from "@/lib/places/places";
+import { STATUS_LABEL } from "@/lib/projects/projects";
 import { viewer } from "@/lib/web/context";
 
 export const metadata = { title: "Search" };
-
-const ICON: Record<SearchKind, IconName> = {
-  place: "place",
-  system: "system",
-  fixture: "fixture",
-  part: "part",
-  note: "note",
-  contact: "contact",
-  project: "project",
-  series: "project",
-};
 
 const KIND_LABEL: Record<SearchKind, string> = {
   place: "Place",
   system: "System",
   fixture: "Fixture",
   part: "Part",
-  note: "Log Entry",
+  note: "Job Update",
   contact: "Contact",
-  project: "Project",
-  series: "Series",
+  project: "Job",
+  series: "Upkeep",
 };
+
+/* Search answers in the database's words; the page says them as the rest of the app does. */
+function detailOf(kind: SearchKind, detail: string): string {
+  if (kind === "place")
+    return SPACE_KINDS.find((k) => k.value === detail)?.label ?? detail;
+  if (kind === "part")
+    return isCategory(detail) ? TEMPLATES[detail].label : detail;
+  if (kind === "project")
+    return detail in STATUS_LABEL
+      ? STATUS_LABEL[detail as keyof typeof STATUS_LABEL]
+      : detail;
+  return detail;
+}
 
 export default async function SearchPage({
   searchParams,
@@ -51,11 +55,9 @@ export default async function SearchPage({
               <Row
                 key={`${hit.kind}-${hit.id}`}
                 href={`${KIND_PATH[hit.kind]}/${hit.id}`}
-                icon={ICON[hit.kind]}
                 title={hit.title}
-                detail={[KIND_LABEL[hit.kind], hit.detail]
-                  .filter(Boolean)
-                  .join(" · ")}
+                detail={detailOf(hit.kind, hit.detail) || undefined}
+                note={KIND_LABEL[hit.kind]}
               />
             ))}
           </List>

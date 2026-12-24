@@ -194,7 +194,7 @@ export async function addMaterial(
     await assertOwner(tx, scope, owner);
     if (input.oneOff && !("projectId" in owner))
       throw new ValidationError(
-        "Only a job’s materials can be “only this job”.",
+        "Only a job’s materials can be “just this time”.",
       );
     await assertSpace(tx, scope, input.spaceId);
     const line = await resolveLine(tx, scope, input);
@@ -249,7 +249,7 @@ export async function updateMaterial(
     if (!current) throw new NotFoundError("material");
     if (input.oneOff && current.seriesId)
       throw new ValidationError(
-        "Only a job’s materials can be “only this job”.",
+        "Only a job’s materials can be “just this time”.",
       );
     await assertSpace(tx, scope, input.spaceId);
     const patch: Partial<Material> = {};

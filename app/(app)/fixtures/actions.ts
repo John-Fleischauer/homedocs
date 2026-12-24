@@ -9,6 +9,7 @@ import {
   updateFixture,
 } from "@/lib/fixtures/fixtures";
 import { saveFixtureKinds } from "@/lib/fixtures/kinds";
+import { addUse } from "@/lib/parts/parts";
 import { act, type ActionResult } from "@/lib/web/action";
 import {
   RELOAD,
@@ -110,6 +111,30 @@ export async function saveFixtureKindsAction(
     z.object({ kinds: json(kindEdits) }),
     async (input, { scope, actor }) => {
       await saveFixtureKinds(db, scope, actor, input.kinds);
+    },
+  );
+}
+
+/** The table's last row: a fixture in one line, and the row clears for the next one. */
+export async function quickAddFixtureAction(
+  _: ActionResult,
+  fd: FormData,
+): Promise<ActionResult> {
+  return act(
+    fd,
+    z.object({
+      name: text(),
+      spaceId: optionalId(),
+      systemId: keptId(),
+      category: text(200),
+      supplyId: optionalId(),
+    }),
+    async ({ supplyId, ...input }, { scope, actor }) => {
+      await db.transaction(async (tx) => {
+        const row = await createFixture(tx, scope, actor, input);
+        if (supplyId)
+          await addUse(tx, scope, actor, { supplyId, fixtureId: row.id });
+      });
     },
   );
 }

@@ -14,30 +14,19 @@ import {
   type PropertyScope,
 } from "../core/types";
 import type { projectSeries } from "../db/schema";
-import { localDay, plural } from "../web/format";
+import { formatDay, localDay, plural } from "../web/format";
+import {
+  REMINDS,
+  REPEAT_UNITS,
+  SEASONS,
+  type Remind,
+  type RepeatUnit,
+  type Rhythm,
+  type Season,
+} from "./rhythm";
 
 type Row = typeof projectSeries.$inferSelect;
-export type Season = NonNullable<Row["season"]>;
-export type RepeatUnit = NonNullable<Row["everyUnit"]>;
-export type Remind = Row["remind"];
-export type Rhythm = Pick<Row, "season" | "everyCount" | "everyUnit">;
-
-export const SEASONS: { value: Season; label: string; month: number }[] = [
-  { value: "spring", label: "Spring", month: 3 },
-  { value: "summer", label: "Summer", month: 6 },
-  { value: "fall", label: "Fall", month: 9 },
-  { value: "winter", label: "Winter", month: 12 },
-];
-export const REPEAT_UNITS: { value: RepeatUnit; label: string }[] = [
-  { value: "week", label: "Weeks" },
-  { value: "month", label: "Months" },
-  { value: "year", label: "Years" },
-];
-export const REMINDS: { value: Remind; label: string }[] = [
-  { value: "never", label: "Never" },
-  { value: "due", label: "When Due" },
-  { value: "ahead", label: "Ahead" },
-];
+export * from "./rhythm";
 
 export type RhythmInput = {
   /** A season, or "every" (with everyCount and everyUnit), or "" for no set time. */
@@ -134,6 +123,24 @@ export function nextDue(
       if (addTo(from, -45, "day") > lastDone) return from;
     } else if (end > since) return from;
   }
+}
+
+/**
+ * "Due", "Spring 2027", or the day. A season that went by without it says the
+ * next one, unless there's a reminder on it: then it is still due.
+ */
+export function dueLabel(
+  row: Rhythm & Pick<Row, "remind">,
+  due: string | null,
+  today: string,
+): string {
+  if (!due) return "";
+  const season = SEASONS.find((s) => s.value === row.season);
+  if (!season) return due <= today ? "Due" : formatDay(due);
+  let from = due;
+  while (row.remind === "never" && addTo(from, 3, "month") <= today)
+    from = addTo(from, 1, "year");
+  return from <= today ? "Due" : `${season.label} ${from.slice(0, 4)}`;
 }
 
 /** The first day Home may mention it, or null for never. */

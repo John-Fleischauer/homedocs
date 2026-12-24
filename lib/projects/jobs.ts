@@ -6,7 +6,12 @@
 import { sql } from "drizzle-orm";
 import { inTransaction } from "../core/internal";
 import type { ActorContext, Executor, PropertyScope } from "../core/types";
-import { formatDay, formatMoney, formatQty } from "../web/format";
+import {
+  formatDay,
+  formatDollars,
+  formatMoney,
+  formatQty,
+} from "../web/format";
 import { aboutSql, type About } from "./about";
 import { addMaterial, type MaterialInput } from "./materials";
 import {
@@ -16,6 +21,7 @@ import {
   type Project,
   type ProjectInput,
 } from "./projects";
+import { getSeries, nextTitle } from "./series";
 
 export type JobRow = {
   id: string;
@@ -168,7 +174,7 @@ export function jobSummary(
         ? `By ${formatDay(job.targetDate)}`
         : "";
   const note = Number(job.spent ?? 0)
-    ? `${formatMoney(job.spent)} so far`
+    ? `${formatDollars(job.spent)} so far`
     : quoted
       ? quoted
       : job.steps && job.targetDate
@@ -215,5 +221,25 @@ export async function addJob(
     for (const text of steps)
       if (text.trim()) await addItem(tx, scope, actor, job.id, { text });
     return job;
+  });
+}
+
+/**
+ * "Done" on an upkeep that is due: a finished round, today, with the usual
+ * materials and steps. Anything different about it is an edit away.
+ */
+export async function doneRound(
+  exec: Executor,
+  scope: PropertyScope,
+  actor: ActorContext,
+  seriesId: string,
+) {
+  return inTransaction(exec, async (tx) => {
+    const series = await getSeries(tx, scope, seriesId);
+    return createProject(tx, scope, actor, {
+      title: await nextTitle(tx, scope, series),
+      status: "done",
+      seriesId,
+    });
   });
 }

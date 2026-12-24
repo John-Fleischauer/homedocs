@@ -88,24 +88,25 @@ describe("list counts", () => {
     ).toEqual({ Sarah: 1, Unused: 0 });
   });
 
-  it("filters a place’s notes including notes about fixtures in it", async () => {
+  it("lists a place’s jobs, including those about fixtures in it", async () => {
     const { scope, member } = await household();
     const room = await createSpace(db, scope, member, { name: "Kitchen" });
     const t = await createFixture(db, scope, member, {
       name: "Dishwasher",
       spaceId: room.id,
     });
-    const { createNote, listNotes } = await import("../lib/notes/notes");
-    await createNote(db, scope, member, {
+    const { addJob, listJobs } = await import("../lib/projects/jobs");
+    await addJob(db, scope, member, {
       title: "Fixed hose",
-      fixtureId: t.id,
+      fixtureIds: [t.id],
     });
-    await createNote(db, scope, member, { title: "Painted", spaceId: room.id });
-    await createNote(db, scope, member, { title: "Elsewhere" });
-    const rows = await listNotes(db, scope, { spaceId: room.id });
-    expect(rows.map((r) => r.note.title).sort()).toEqual([
-      "Fixed hose",
-      "Painted",
-    ]);
+    await addJob(db, scope, member, {
+      title: "Painted",
+      spaceIds: [room.id],
+      status: "done",
+    });
+    await addJob(db, scope, member, { title: "Elsewhere" });
+    const rows = await listJobs(db, scope, { spaceId: room.id });
+    expect(rows.map((r) => r.title).sort()).toEqual(["Fixed hose", "Painted"]);
   });
 });

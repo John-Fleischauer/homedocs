@@ -41,9 +41,7 @@ export default async function UsePage({
         title={`Add Part to ${owner.name}`}
         back={{ href: owner.href, label: owner.name }}
       />
-      <p className="mb-2 px-1 text-sm font-semibold uppercase tracking-wide text-ink-3">
-        New Part
-      </p>
+      <p className="mb-2 text-[15px] font-semibold text-ink">New Part</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {CATEGORIES.map((c) => (
           <LinkButton key={c} href={`/parts/new?${q}&category=${c}`}>

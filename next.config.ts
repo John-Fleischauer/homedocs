@@ -10,8 +10,26 @@ const nextConfig: NextConfig = {
   // sharp is a native module; bundling it breaks its binary lookup.
   serverExternalPackages: ["sharp", "@node-rs/argon2"],
   async redirects() {
-    // "Things" became "Fixtures" and "People" became "Contacts"; keep old bookmarks working.
+    // Pages that were renamed; keep old bookmarks and shared links working.
+    // `/notes/<id>` needs the database to know where it went: app/(app)/notes/[id].
     return [
+      { source: "/projects/series", destination: "/upkeep", permanent: true },
+      {
+        source: "/projects/series/:path*",
+        destination: "/upkeep/:path*",
+        permanent: true,
+      },
+      { source: "/projects", destination: "/work", permanent: true },
+      {
+        source: "/projects/:path*",
+        destination: "/work/:path*",
+        permanent: true,
+      },
+      { source: "/notes", destination: "/work?show=done", permanent: true },
+      { source: "/notes/new", destination: "/work/new", permanent: true },
+      { source: "/notes/:id/edit", destination: "/notes/:id", permanent: true },
+      { source: "/more", destination: "/settings", permanent: true },
+      { source: "/add", destination: "/work/new", permanent: true },
       { source: "/things", destination: "/fixtures", permanent: true },
       {
         source: "/things/:path*",

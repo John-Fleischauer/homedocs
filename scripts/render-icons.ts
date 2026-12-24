@@ -24,7 +24,7 @@ async function main() {
     .png()
     .toBuffer();
   await sharp({
-    create: { width: 512, height: 512, channels: 4, background: "#0f6b5c" },
+    create: { width: 512, height: 512, channels: 4, background: "#0e7490" },
   })
     .composite([{ input: glyph, gravity: "center" }])
     .png()

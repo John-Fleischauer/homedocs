@@ -14,10 +14,10 @@ const LABEL = {
   system: "System",
   fixture: "Fixture",
   part: "Part",
-  note: "Log Entry",
+  note: "Job Update",
   contact: "Contact",
-  project: "Project",
-  series: "Series",
+  project: "Job",
+  series: "Upkeep",
 } as const;
 
 export default async function DeletedPage() {
@@ -29,7 +29,7 @@ export default async function DeletedPage() {
       <PageHeader
         title="Recently Deleted"
         subtitle="Last 90 days"
-        back={{ href: "/more", label: "More" }}
+        back={{ href: "/settings", label: "Settings" }}
       />
       {rows.length ? (
         <List>
