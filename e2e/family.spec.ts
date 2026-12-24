@@ -4,6 +4,7 @@
  */
 
 import { expect, test } from "@playwright/test";
+import { ADMIN } from "./world";
 
 test("add someone directly, and they sign in", async ({ page, browser }) => {
   await page.goto("/family");
@@ -34,7 +35,7 @@ test("add someone directly, and they sign in", async ({ page, browser }) => {
   await kid.locator("[name=password]").fill("correct horse battery");
   await kid.getByRole("button", { name: /Sign In/ }).click();
   await expect(kid).not.toHaveURL(/\/login/);
-  await kid.goto("/more");
+  await kid.goto("/settings");
   await expect(kid.getByRole("link", { name: /Family/ })).toHaveCount(0);
   await fresh.close();
 });
@@ -45,7 +46,7 @@ test("/sso, the launch URL for Pocket ID, goes straight in when signed in", asyn
 }) => {
   await page.goto("/sso");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Home" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: ADMIN.home })).toBeAttached();
 
   // Signed out it starts a sign-on; with none configured here, that ends at the login page saying so.
   const fresh = await browser.newContext({

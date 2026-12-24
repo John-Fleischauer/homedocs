@@ -12,6 +12,10 @@ export function UseList({ uses }: { uses: UseView[] }) {
           ? `Needs ${formatQty(u.quantityNeeded, u.unit)}`
           : formatQty(u.quantity, u.unit);
         const kind = TEMPLATES[u.part.category].label;
+        const spec =
+          u.part.category === "paint"
+            ? u.part.fields.color_code
+            : summarize(u.part.category, u.part.fields);
         return (
           <Row
             key={u.id}
@@ -21,11 +25,8 @@ export function UseList({ uses }: { uses: UseView[] }) {
               .filter(Boolean)
               .join(" · ")}
             value={u.part.name}
-            note={
-              u.part.category === "paint"
-                ? u.part.fields.color_code
-                : summarize(u.part.category, u.part.fields)
-            }
+            // A name made from its details already says them.
+            note={spec && !u.part.name.includes(spec) ? spec : undefined}
           />
         );
       })}

@@ -41,6 +41,7 @@ export function Materials({
   canEdit,
   onJob,
   round,
+  closed = false,
   startOpen = false,
   add,
   update,
@@ -60,6 +61,8 @@ export function Materials({
   onJob: boolean;
   /** A round of an upkeep: offer "Just This Time". */
   round: boolean;
+  /** A finished job has nothing left to buy. */
+  closed?: boolean;
   /** Opened from its "+" chip: straight to the form. */
   startOpen?: boolean;
   add: FormAction;
@@ -152,7 +155,7 @@ export function Materials({
                   </span>
                   {onJob ? (
                     <span className="flex max-w-[45%] shrink-0 flex-col items-end">
-                      {canEdit && setBought ? (
+                      {closed ? null : canEdit && setBought ? (
                         <button
                           type="button"
                           disabled={pending}
@@ -175,7 +178,7 @@ export function Materials({
                       )}
                       {m.cost ? (
                         <span
-                          className={`text-[13px] text-ink-3 ${canEdit ? "-mt-2 px-1" : ""}`}
+                          className={`text-[13px] text-ink-3 ${canEdit && !closed ? "-mt-2 px-1" : ""}`}
                         >
                           {formatMoney(m.cost)}
                         </span>

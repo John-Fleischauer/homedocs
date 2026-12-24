@@ -175,6 +175,7 @@ export default async function JobPage({
             places={places}
             quotes={[...quoteLabel].map(([qid, label]) => ({ id: qid, label }))}
             canEdit={canEdit}
+            closed={closed}
             inSeries={Boolean(job.series)}
             setOneOff={setItemOneOffAction}
             {...(diff
@@ -250,6 +251,7 @@ export default async function JobPage({
             add={addMaterialAction.bind(null, "project", id)}
             update={updateMaterialAction}
             remove={removeMaterialAction}
+            closed={closed}
             setBought={setMaterialBoughtAction}
             setOneOff={setMaterialOneOffAction}
             {...(diff
@@ -487,11 +489,13 @@ function JobFacts({
         {
           label: "Where",
           value: where.length ? (
-            <span className="flex flex-col items-end gap-3">
+            <span className="flex flex-col items-end gap-1">
               {where.map((w) => (
-                <Link key={w.href} href={w.href} className={LINK}>
-                  {w.label}
-                </Link>
+                <span key={w.href}>
+                  <Link href={w.href} className={LINK}>
+                    {w.label}
+                  </Link>
+                </span>
               ))}
             </span>
           ) : null,

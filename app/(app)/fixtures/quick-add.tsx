@@ -41,7 +41,7 @@ export function QuickAddRow({
   useEffect(() => {
     if (!state.ok || seen.current === state) return;
     seen.current = state;
-     
+
     setName("");
     setPart("");
     nameRef.current?.focus();

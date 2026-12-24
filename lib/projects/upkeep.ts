@@ -166,11 +166,11 @@ export function rhythmLabel(r: Rhythm): string {
 export function remindLabel(r: Pick<Row, "remind" | "remindDays">): string {
   switch (r.remind) {
     case "never":
-      return "No Reminder";
+      return "Never";
     case "due":
-      return "Reminder When Due";
+      return "When Due";
     case "ahead":
-      return `Reminder ${r.remindDays} ${r.remindDays === 1 ? "Day" : "Days"} Ahead`;
+      return `${r.remindDays} ${r.remindDays === 1 ? "Day" : "Days"} Ahead`;
     default: {
       const never: never = r.remind;
       return never;

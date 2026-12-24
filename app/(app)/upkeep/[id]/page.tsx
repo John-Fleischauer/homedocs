@@ -97,21 +97,25 @@ export default async function UpkeepItemPage({
             label: "Where",
             value:
               upkeep.fixture || upkeep.places.length ? (
-                <span className="flex flex-col items-end gap-3">
+                <span className="flex flex-col items-end gap-1">
                   {upkeep.fixture ? (
-                    <Link
-                      href={`/fixtures/${upkeep.fixture.id}`}
-                      className={LINK}
-                    >
-                      {[upkeep.fixture.name, upkeep.fixture.spaceName]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </Link>
+                    <span>
+                      <Link
+                        href={`/fixtures/${upkeep.fixture.id}`}
+                        className={LINK}
+                      >
+                        {[upkeep.fixture.name, upkeep.fixture.spaceName]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </Link>
+                    </span>
                   ) : null}
                   {upkeep.places.map((p) => (
-                    <Link key={p.id} href={`/places/${p.id}`} className={LINK}>
-                      {p.name}
-                    </Link>
+                    <span key={p.id}>
+                      <Link href={`/places/${p.id}`} className={LINK}>
+                        {p.name}
+                      </Link>
+                    </span>
                   ))}
                 </span>
               ) : (

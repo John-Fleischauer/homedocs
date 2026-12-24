@@ -70,6 +70,7 @@ export function Checklist({
   places,
   quotes,
   canEdit,
+  closed = false,
   inSeries = false,
   setOneOff,
   sendToSeries,
@@ -86,6 +87,8 @@ export function Checklist({
   places: { id: string; label: string }[];
   quotes: { id: string; label: string }[];
   canEdit: boolean;
+  /** A finished job keeps its steps but isn't asked for more. */
+  closed?: boolean;
   /** A round of an upkeep: offer "Just this time" when adding. */
   inSeries?: boolean;
   setOneOff?: (id: string, oneOff: boolean) => Promise<ActionResult>;
@@ -265,7 +268,7 @@ export function Checklist({
           </ul>
         </details>
       ) : null}
-      {canEdit ? (
+      {canEdit && !closed ? (
         <ActionForm
           action={add}
           resetOnSuccess
