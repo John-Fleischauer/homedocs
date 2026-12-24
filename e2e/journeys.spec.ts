@@ -35,49 +35,133 @@ test("build the house: places, a light and its bulb", async ({ page }) => {
     page.getByRole("heading", { name: "Living room" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Add Fixture" }).click();
+  await page.getByRole("link", { name: "Fixture", exact: true }).click();
   await page.locator("[name=name]").fill("Overhead light");
   await page.getByRole("button", { name: "Add Fixture" }).click();
   await expect(
     page.getByRole("heading", { name: "Overhead light" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Add Part" }).click();
+  await page.getByRole("link", { name: "What It Takes" }).click();
   await page.getByRole("link", { name: "Light Bulb" }).click();
   await answer(page, "f_base", "E26");
   await answer(page, "f_shape", "A19");
   await answer(page, "f_color_temp", "2700K");
   await page.locator("[name=quantity]").fill("3");
   await page.getByRole("button", { name: /Add to Overhead light/ }).click();
-  await expect(page.getByText("A19 E26 2700K bulb · 3 bulbs")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "A19 E26 2700K bulb" }),
+  ).toBeVisible();
+  await expect(page.getByText(/3 bulbs/)).toBeVisible();
 });
 
-test("home leads with places and the parts the house takes", async ({
+test("a new bulb is three taps from the light, and shows in its history", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/fixtures");
+  await page.getByRole("link", { name: /Overhead light/ }).click();
+  await page.getByRole("link", { name: "Replaced It" }).click();
+  // Everything is filled in: where, what, which bulb, today, us.
+  await expect(page.locator("[name=title]")).toHaveValue(/^Replaced Bulb/);
+  await expect(page.locator("[name=fixtureIds]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Save" }).click();
+  // Same bulb as before, so there is nothing to ask about the house.
   await expect(
-    page.getByRole("link", { name: /Living room.*1 fixture/ }),
+    page.getByRole("heading", { name: /^Replaced Bulb/ }),
   ).toBeVisible();
+  await page.getByRole("link", { name: /Overhead light/ }).click();
   await expect(
-    page.getByRole("link", { name: /A19 E26 2700K bulb.*Overhead light/ }),
+    page.getByRole("link", { name: /Replaced Bulb.*A19 E26 2700K bulb/ }),
+  ).toBeVisible();
+  await expect(page.getByText(/Last replaced/)).toBeVisible();
+});
+
+test("a different bulb asks before it changes the house", async ({ page }) => {
+  await create(
+    page,
+    "/parts/new?category=bulb",
+    { f_base: "E26", f_shape: "BR30", f_color_temp: "3000K" },
+    "Add Part",
+  );
+  await page.goto("/fixtures");
+  await page.getByRole("link", { name: /Overhead light/ }).click();
+  await page.getByRole("link", { name: "Replaced It" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "BR30 E26 3000K bulb" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page).toHaveURL(/\/finish$/);
+  const fact = page.getByRole("checkbox", { name: /Overhead light/ });
+  await expect(fact).toBeChecked();
+  await expect(page.getByText("Was A19 E26 2700K bulb")).toBeVisible();
+  // Not this time: it was only a loan.
+  await fact.uncheck();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: /Overhead light/ }).click();
+  await expect(
+    page.getByRole("link", { name: "A19 E26 2700K bulb", exact: true }),
   ).toBeVisible();
 });
 
-test("the + menu adds right where you are", async ({ page }) => {
+test("a filter with its own upkeep: Replaced It is a round, and counts", async ({
+  page,
+}) => {
+  await create(
+    page,
+    "/parts/new?category=filter",
+    { f_size: "16x25x1" },
+    "Add Part",
+  );
+  await expect(page.getByRole("heading", { name: /16x25x1/ })).toBeVisible();
+  await page.goto("/fixtures/new");
+  await page.locator("[name=name]").fill("Air handler");
+  await page.getByRole("button", { name: "Add Fixture" }).click();
+  await page.getByRole("link", { name: "What It Takes" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "16x25x1 filter — 16x25x1" });
+  await page.getByRole("button", { name: "Add Part" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Air handler", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Upkeep", exact: true }).click();
+  await page.locator("[name=title]").fill("Swap the filter");
+  await page.getByRole("button", { name: "What It Takes" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "16x25x1 filter" });
+  await page.getByRole("textbox", { name: "How Many" }).fill("1.5");
+  await expect(page.getByRole("textbox", { name: "How Many" })).toHaveValue(
+    "1.5",
+  );
+  await page.getByRole("textbox", { name: "How Many" }).fill("1");
+  await page.getByRole("button", { name: "Add Upkeep" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Swap the filter" }),
+  ).toBeVisible();
+
+  await page.goto("/fixtures");
+  await page.getByRole("link", { name: /Air handler/ }).click();
+  await page.getByRole("link", { name: "Replaced It" }).click();
+  await expect(page).toHaveURL(/upkeep=/);
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: /^Air handler/ }).click();
+  await expect(page.getByText(/Last replaced/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Swap the filter \d{4}/ }),
+  ).toBeVisible();
+});
+
+test("Add Job starts from the page it is pressed on", async ({ page }) => {
   await page.goto("/places");
   await page.getByRole("link", { name: "Living room" }).click();
   await expect(
     page.getByRole("heading", { name: "Living room" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Add Something" }).click();
-  const fixture = page.getByRole("menuitem", { name: /^Fixture/ });
-  await expect(fixture).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Add Job" })).toHaveAttribute(
     "href",
-    /\/fixtures\/new\?space=[0-9a-f-]{36}$/,
+    /\/work\/new\?space=[0-9a-f-]{36}$/,
   );
-  await page.keyboard.press("Escape");
-  await expect(fixture).toHaveCount(0);
 });
 
 test("a new fixture asks for a photo, and password managers stay out of the form", async ({
@@ -94,43 +178,47 @@ test("a new fixture asks for a photo, and password managers stay out of the form
   );
   await page.locator("[name=name]").fill("Kitchen sink shutoff");
   await page.getByRole("button", { name: "Add Fixture" }).click();
-  await expect(page.getByRole("button", { name: /Add Photo/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Photo/ })).toBeVisible();
 });
 
 test("question 1: what bulb does the living room light take?", async ({
   page,
 }) => {
   await page.goto("/");
-  await page
-    .getByRole("searchbox", { name: "Search Everything" })
-    .fill("living room bulb");
+  await page.getByRole("searchbox").fill("living room bulb");
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: /Overhead light/ }).click(); // one tap
-  await expect(page.getByText("A19 E26 2700K bulb · 3 bulbs")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "A19 E26 2700K bulb" }),
+  ).toBeVisible();
+  await expect(page.getByText(/^3 bulbs · Last replaced/)).toBeVisible();
 });
 
 test("mulch: what we used, and the lesson for next time", async ({ page }) => {
   await create(page, "/places/new", { name: "Front flowerbed" }, "Add Place");
-  await page.getByRole("link", { name: "Add Part" }).click();
+  await page.getByRole("link", { name: "Paint or Part" }).click();
   await page.getByRole("link", { name: "Landscaping" }).click();
   await page.locator("[name=f_product]").fill("Brown hardwood mulch");
   await page.locator("[name=quantity]").fill("12");
   await page.getByRole("button", { name: /Add to Front flowerbed/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Front flowerbed", level: 1 }),
+  ).toBeVisible();
 
-  await page.getByRole("link", { name: "Add Entry" }).click();
+  await page.getByRole("link", { name: "Add Job" }).click();
   await page.locator("[name=title]").fill("Spring mulch");
+  await page.getByRole("button", { name: "Part or Material" }).click();
   await page
-    .locator("[name=supplyId]")
+    .getByRole("combobox", { name: "Part" })
     .selectOption({ label: "Brown hardwood mulch" });
   await page.locator("[name=quantity]").fill("12");
-  // Picked, and already the part's own unit.
-  await answer(page, "unit", "bag");
+  await page.getByRole("button", { name: "Next Time" }).click();
   await page.locator("[name=nextTime]").fill("Needed 3 more bags");
-  await page.getByRole("button", { name: "Save Entry" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
 
   await page.getByRole("button", { name: /Set Amount Needed to 15/ }).click();
   await expect(
-    page.getByText(/Amount needed for Front flowerbed: 15 bags/),
+    page.getByText("Saved: Front flowerbed needs 15 bags"),
   ).toBeVisible();
 });
 
@@ -143,12 +231,12 @@ test("question 2: how many bags does the front bed take?", async ({ page }) => {
   await expect(
     page.getByText(/Next Time:.*Needed 3 more bags/).first(),
   ).toBeVisible();
-  await expect(page.getByText(/actually needs 15 bags/)).toBeVisible();
+  await expect(page.getByText(/15 bags/).first()).toBeVisible();
 });
 
 test("question 3: which paint is in the bedroom?", async ({ page }) => {
   await create(page, "/places/new", { name: "Bedroom" }, "Add Place");
-  await page.getByRole("link", { name: "Add Part" }).click();
+  await page.getByRole("link", { name: "Paint or Part" }).click();
   await page.getByRole("link", { name: "Paint Colour" }).click();
   await answer(page, "f_brand", "Sherwin-Williams");
   await page.locator("[name=f_color_code]").fill("SW 7015");
@@ -165,7 +253,9 @@ test("question 3: which paint is in the bedroom?", async ({ page }) => {
   await expect(
     page.getByText(/Sherwin-Williams SW 7015 Repose Gray/).first(),
   ).toBeVisible();
-  await expect(page.getByText(/walls, Eggshell/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /walls.*Eggshell/ }),
+  ).toBeVisible();
 });
 
 // A 1×1 PNG: enough for the server to re-encode and store.
@@ -230,34 +320,84 @@ test("question 4: who is our plumber?", async ({ page }) => {
     page.getByRole("heading", { name: "Ace Plumbing" }),
   ).toBeVisible();
 
-  await page.goto("/");
-  // On Home, with a call button — zero taps to the number.
+  await page.goto("/contacts");
+  // Beside the name, with a call button — zero taps to the number.
   await expect(
     page.getByRole("link", { name: "Call Ace Plumbing" }),
   ).toHaveAttribute("href", "tel:5551234567");
 });
 
-test("a project with a quote and a to-do list", async ({ page }) => {
-  await create(
-    page,
-    "/projects/new",
-    { title: "Replace electrical panel" },
-    "Add Project",
-  );
-  await page
-    .getByRole("textbox", { name: "New To-Do" })
-    .fill("2 outlets in the garage");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.getByText("2 outlets in the garage")).toBeVisible();
+test("a bigger job: steps, a quote, what it changed, and what we learned", async ({
+  page,
+}) => {
+  await page.goto("/work/new");
+  await page.getByText("In Progress", { exact: true }).click();
+  await page.getByRole("combobox", { name: "Where" }).selectOption({
+    label: "Bedroom",
+  });
+  await page.locator("[name=title]").fill("Redo the bedroom");
+  await page.getByRole("button", { name: "Checklist" }).click();
+  await page.locator("[name=steps]").fill("Move the bed\nPatch the wall");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Redo the bedroom" }),
+  ).toBeVisible();
+  await expect(page.getByText("0 of 2")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add Quote" }).click();
+  await page.getByRole("textbox", { name: "New Step" }).fill("Paint it");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("0 of 3")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Move the bed" }).click();
+  await expect(page.getByText("1 Done")).toBeVisible();
+
+  await page.getByRole("button", { name: "Quote" }).click();
   await page.locator("[name=amount]").fill("2400");
   await page.getByRole("button", { name: "Add Quote" }).click();
-  await expect(page.getByText("$2,400.00")).toBeVisible();
+  await page.getByText("$2,400.00").click();
   await page.getByRole("button", { name: "Accept" }).click();
-  await expect(page.getByRole("combobox", { name: "Status" })).toHaveValue(
-    "scheduled",
-  );
+  await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Part or Material" }).click();
+  await page
+    .getByRole("combobox", { name: "Part" })
+    .selectOption({ label: "Sherwin-Williams CM Gris" });
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await expect(page.getByRole("button", { name: /Bought/ })).toBeVisible();
+
+  await page.getByRole("link", { name: "Finish" }).click();
+  await expect(page.locator("[name=cost]")).toHaveValue("2400");
+  await expect(page.getByText(/^Was Sherwin-Williams SW 7015/)).toBeVisible();
+  await page.locator("[name=nextTime]").fill("Prime the patch first");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Changed in the House" }),
+  ).toBeVisible();
+
+  await page.goto("/work?show=done");
+  await expect(
+    page.getByRole("link", { name: /Redo the bedroom/ }),
+  ).toBeVisible();
+});
+
+test("an update on a job, and the old links still land", async ({ page }) => {
+  // Left open, so the phone check has a job in progress to measure.
+  await page.goto("/work/new");
+  await page.getByText("In Progress", { exact: true }).click();
+  await page.locator("[name=title]").fill("Rewire the garage");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("link", { name: "Update" }).click();
+  await page.locator("[name=title]").fill("Inspector came");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("link", { name: /Inspector came/ }),
+  ).toBeVisible();
+  const job = new URL(page.url()).pathname;
+  await page.goto(job.replace("/work/", "/projects/"));
+  await expect(
+    page.getByRole("heading", { name: "Rewire the garage" }),
+  ).toBeVisible();
+  await page.goto("/notes");
+  await expect(page).toHaveURL(/\/work\?show=done$/);
 });
 
 test("a filter bought at two stores, one in person and one online", async ({
@@ -346,9 +486,11 @@ test("main pages have no serious accessibility problems", async ({ page }) => {
   for (const path of [
     "/",
     "/places",
-    "/projects",
+    "/fixtures",
+    "/upkeep",
+    "/work",
+    "/work/new",
     "/contacts",
-    "/more",
     "/parts",
     "/search?q=bulb",
     "/guide",

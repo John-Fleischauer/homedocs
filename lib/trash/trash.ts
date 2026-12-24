@@ -4,10 +4,11 @@
  * should be able to fix it without calling anyone.
  */
 
-import { and, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { inTransaction } from "../core/internal";
 import { restoreRow } from "../core/records";
 import {
+  NotFoundError,
   ValidationError,
   type ActorContext,
   type Executor,
@@ -117,6 +118,8 @@ export async function listDeleted(exec: Executor, scope: PropertyScope) {
           eq(t.table.propertyId, scope.propertyId),
           isNotNull(t.table.deletedAt),
           gt(t.table.deletedAt, since),
+          // An old log entry that became a job is listed as that job.
+          kind === "note" ? isNull(logs.movedToJobId) : undefined,
         ),
       )
       .orderBy(desc(t.table.deletedAt))
@@ -146,6 +149,16 @@ export async function restore(
       // A place whose parent is gone comes back at the top level.
       await tx.execute(sql`update spaces set parent_id = null where id = ${id}
         and parent_id in (select id from spaces where deleted_at is not null)`);
+    }
+    if (kind === "note") {
+      const [update] = await tx
+        .select({ moved: logs.movedToJobId, jobDeleted: projects.deletedAt })
+        .from(logs)
+        .leftJoin(projects, eq(projects.id, logs.projectId))
+        .where(eq(logs.id, id));
+      if (update?.moved) throw new NotFoundError("update");
+      if (update?.jobDeleted)
+        throw new ValidationError("Restore the job it was on first.");
     }
     try {
       await restoreRow(tx, t.table, t.entity, scope, id, actor);

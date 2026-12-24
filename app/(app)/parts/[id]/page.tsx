@@ -1,26 +1,22 @@
 import Link from "next/link";
 import { Lessons } from "@/components/Lessons";
-import { DocumentsSection } from "@/components/DocumentsSection";
 import { FormulaTable } from "@/components/FormulaTable";
-import { LinksSection } from "@/components/LinksSection";
-import { NoteList } from "@/components/NoteList";
-import { PhotoUpload } from "@/components/PhotoUpload";
-import { Photos } from "@/components/Photos";
+import { History, HISTORY_SHOWN } from "@/components/JobList";
+import { recordSections } from "@/components/record-sections";
+import { Sections } from "@/components/Sections";
 import { StoreList } from "@/components/StoreList";
 import { Card, Facts, List, Row, Section } from "@/components/ui/Card";
-import { Icon } from "@/components/ui/icons";
-import { PageHeader } from "@/components/ui/PageHeader";
+import { EditLink, PageHeader } from "@/components/ui/PageHeader";
 import { roleAtLeast } from "@/lib/core/types";
 import { db } from "@/lib/db";
-import { listAttachments } from "@/lib/files/attachments";
-import { lessons, listNotes } from "@/lib/notes/notes";
 import { parseFormula } from "@/lib/parts/formula";
 import { getPart, listUses, partUnits } from "@/lib/parts/parts";
 import { fieldGroups, TEMPLATES } from "@/lib/parts/templates";
+import { listJobs } from "@/lib/projects/jobs";
+import { lessonsAbout } from "@/lib/projects/lessons";
 import { editedBy } from "@/lib/web/attribution";
 import { viewer } from "@/lib/web/context";
 import { formatQty } from "@/lib/web/format";
-import { removeAttachmentAction } from "@/lib/web/shared-actions";
 
 export default async function PartPage({
   params,
@@ -30,14 +26,22 @@ export default async function PartPage({
   const { id } = await params;
   const { scope, user } = await viewer();
   const part = await getPart(db, scope, id);
-  const [uses, notes, photos, tips, edited] = await Promise.all([
-    listUses(db, scope, { supplyId: id }),
-    listNotes(db, scope, { supplyId: id, limit: 20 }),
-    listAttachments(db, scope, { kind: "supply", id }),
-    lessons(db, scope, { supplyId: id }),
-    editedBy(part),
-  ]);
   const canEdit = roleAtLeast(user.role, "member");
+  const [uses, jobs, tips, edited, extra] = await Promise.all([
+    listUses(db, scope, { supplyId: id }),
+    listJobs(db, scope, {
+      supplyId: id,
+      show: "done",
+      limit: HISTORY_SHOWN + 1,
+    }),
+    lessonsAbout(db, scope, { supplyId: id }),
+    editedBy(part),
+    recordSections({
+      owner: { kind: "supply", id },
+      canEdit,
+      photoLabel: part.category === "paint" ? "Photo of Label" : "Photo",
+    }),
+  ]);
   const template = TEMPLATES[part.category];
   const formula =
     part.category === "paint" && part.fields.formula
@@ -82,25 +86,14 @@ export default async function PartPage({
       <PageHeader
         title={part.name}
         subtitle={template.label}
-        back={{ href: "/parts", label: "Parts" }}
-        actions={
-          canEdit ? (
-            <Link
-              href={`/parts/${id}/edit`}
-              aria-label="Edit"
-              title="Edit"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-line bg-card text-ink hover:bg-sunk"
-            >
-              <Icon name="edit" className="h-5 w-5" />
-            </Link>
-          ) : null
-        }
+        back={{ href: "/parts", label: "House" }}
+        actions={canEdit ? <EditLink href={`/parts/${id}/edit`} /> : null}
       />
 
       <Lessons rows={tips} />
 
-      <Section title="Used In">
-        {uses.length ? (
+      {uses.length ? (
+        <Section title="Used In">
           <List>
             {uses.map((u) => (
               <Row
@@ -112,23 +105,24 @@ export default async function PartPage({
                       ? `/fixtures/${u.owner.id}`
                       : `/places/${u.owner.id}`
                 }
-                icon={u.owner.kind === "fixture" ? "fixture" : "place"}
                 title={u.owner.name}
                 detail={[
                   u.owner.path,
                   [u.surface, u.finish].filter(Boolean).join(", "),
-                  formatQty(u.quantity, u.unit),
-                  u.quantityNeeded
-                    ? `actually needs ${formatQty(u.quantityNeeded, u.unit)}`
-                    : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
+                value={formatQty(u.quantity, u.unit)}
+                note={
+                  u.quantityNeeded
+                    ? `Needs ${formatQty(u.quantityNeeded, u.unit)}`
+                    : ""
+                }
               />
             ))}
           </List>
-        ) : null}
-      </Section>
+        </Section>
+      ) : null}
 
       {groups.map((g) => (
         <Section key={g.title} title={g.title}>
@@ -164,34 +158,9 @@ export default async function PartPage({
         </Section>
       ) : null}
 
-      <Section
-        title="Log"
-        action={
-          canEdit ? <Link href={`/notes/new?part=${id}`}>Add Entry</Link> : null
-        }
-      >
-        {notes.length ? <NoteList rows={notes} on={{ supplyId: id }} /> : null}
-      </Section>
+      <History jobs={jobs} more={`/work?show=done&part=${id}`} />
 
-      <Section title="Photos">
-        <div className="flex flex-col gap-3">
-          <Photos
-            items={photos}
-            remove={canEdit ? removeAttachmentAction : undefined}
-          />
-          {canEdit ? (
-            <PhotoUpload
-              owner={`supply:${id}`}
-              label={
-                part.category === "paint" ? "Add Photo of Label" : "Add Photo"
-              }
-            />
-          ) : null}
-        </div>
-      </Section>
-
-      <DocumentsSection owner={{ kind: "supply", id }} canEdit={canEdit} />
-      <LinksSection owner={{ kind: "supply", id }} canEdit={canEdit} />
+      <Sections canEdit={canEdit} items={extra} />
 
       <p className="mt-8 px-1 text-xs text-ink-3">{edited}</p>
     </>

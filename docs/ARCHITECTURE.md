@@ -32,22 +32,49 @@ housesitter.
 | Fixture | `fixtures` | Something installed: a light, a shutoff, the water heater. In at most one system (`system_id`); left out on create, it is guessed from the kind and name (`guessSystemKey`). Its kind (`category`, text) is picked from `properties.fixture_kinds`, the family's own list, edited at `/fixtures/kinds` (null means `DEFAULT_FIXTURE_KINDS` in `lib/fixtures/kind-labels.ts`); the form picks it from the name until someone picks one (`guessFixtureKind`), and it chooses the fixture's icon (`fixtureIcon`). It is saved as the list spells it; free text from the connector that the list doesn't have is kept as typed. Renaming a kind renames it on its fixtures; one removed from the list stays on them (`lib/fixtures/kinds.ts`). Serial numbers and warranties belong in Homebox; link to it. |
 | Part | `supplies` | A reusable spec, defined once: a bulb type, a paint colour, a filter. `fields` jsonb is validated by the category template in `lib/parts/templates.ts`, whose `view` groups them on the part's page and whose `choices` / `yesNo` make a field a dropdown (with "Other…") or yes/no buttons; answers stay text, saved as the list spells them and otherwise as typed (`lib/core/choices.ts`). `stores` jsonb is where it's bought: retailer, link and in store / online / either; known retailers are recognised by name or link host and drawn as monogram badges in their colours (`lib/parts/retailers.ts`), never fetched. |
 | (use) | `supply_uses` | A part used by exactly one fixture **or** one place. Holds the quantity, `quantity_needed` (the "actually needs 15 bags" figure), surface and finish. Paint sheen lives here. |
-| Log (a Log Entry) | `logs` | A dated record of what happened, with a "next time" lesson and a `remind_after` date. The UI says Log; the code (`lib/notes/`, `NoteList`), the URLs (`/notes/...`), the search kind and the MCP tools (`add_note`, `get_note`) keep "note". "Notes" in the UI means only a record's free-text box and the guide's sections. `unit` is picked from the part's units or `UNITS` (`lib/parts/templates.ts`) and saved as that list spells it (`tidyUnit`). |
 | Contact | `contacts` + `contact_trades` | One preferred contact per trade, which is what "our plumber" means. Trades are stored lower-cased; the labels ("HVAC") and the chips offered come from `properties.trade_groups`, the family's own list (null means `DEFAULT_TRADE_GROUPS` in `lib/contacts/trade-labels.ts`). A trade typed on a contact or system joins the list. |
-| Project | `projects`, `project_items`, `quotes` | Status, a checklist, materials and quotes. Accepting a quote schedules the project. `contact_id` is who is doing it. |
-| Series | `project_series`, `project_series_spaces`, `project_series_items` | A job done again and again (pine straw every spring). Holds the `how_to` every round shows (never copied), and the places, checklist, materials and usual contact a new project starts from (`lib/projects/series.ts`). |
-| Material | `materials` | One line of what a job takes, on a series **or** a project (`num_nonnulls = 1`): a name, quantity, unit, notes, and optionally a Part, whose units (`unit` + `extra_units`) limit the line's unit. A project's copy keeps `series_material_id` (checklist items: `series_item_id`), which is how an open project shows what differs from its series and sends changes back after a person confirms them (`lib/projects/materials.ts`). `one_off` lines stay on their project. |
+| Job | `projects`, `project_items`, `quotes`, `project_spaces`, `project_fixtures` | Anything done or to do, from a changed bulb to a remodel. Status, the day it was finished (`done_on`, set exactly when it is done), who, cost, budget, a "next time" lesson, a `remind_after` date, and where: any number of places and fixtures. The page shows a section only once it holds something, so a small job stays short. `house_changes` records what finishing it changed about the house, and what was there before. The code and the MCP tools keep "project" (`create_project`, `finish_project`); `add_note` makes a done job, or an update on an open one. |
+| Update | `logs` | A dated entry on a job ("Cabinets arrived"), with what it cost. Entries that stood alone before migration `0011` became done jobs with the same id; their rows stay, marked `moved_to_job_id`, and every read leaves them out. The code keeps "note" (`lib/notes/`). |
+| Upkeep | `project_series`, `project_series_spaces`, `project_series_items` | A job done again and again (pine straw every spring), kept with the house. Holds the `how_to` every round shows (never copied); the places or the fixture, checklist, materials and usual contact a new round starts from (`lib/projects/series.ts`); and its rhythm, a season or every N weeks, months or years (`lib/projects/upkeep.ts`). `remind` is `never` unless someone turns it on. The code and the MCP tools keep "series". |
+| Material | `materials` | One line of what a job takes, on an upkeep **or** a job (`num_nonnulls = 1`): a name, quantity, unit, notes, and optionally a Part, whose units (`unit` + `extra_units`) limit the line's unit. A job's copy keeps `series_material_id` (checklist items: `series_item_id`), which is how an open round shows what differs from the usual and sends changes back after a person confirms them (`lib/projects/materials.ts`). `one_off` lines stay on their job. On a job it can also hold its `cost` and whether it is `bought`. |
 | House guide | `guide_sections`, `secrets`, `share_links` | See below. |
 | — | `attachments`, `external_refs` | One nullable FK column per owner type, with a `num_nonnulls(...) = 1` check. Never `owner_type/owner_id`. |
 
 The UI names are the only words the family sees. Fixtures were "Things" and contacts were
-"People" until October 2026; `/things` and `/people` redirect (`next.config.ts`).
+"People" until October 2026, and jobs were "Projects" and the "Log" until December 2026; the old
+addresses (`/things`, `/people`, `/projects`, `/projects/series`, `/notes`, `/more`, `/add`)
+redirect (`next.config.ts`).
+
+### The house and the work
+
+Two models, kept apart:
+
+- **House** (`/places`, `/systems`, `/fixtures`, `/parts`, `/upkeep`) is what is true now: what is
+  where, what it takes, and how recurring jobs are done.
+- **Work** (`/work`) is what was done and what needs doing. A job points at places, fixtures and
+  parts; it never holds their details.
+
+They meet in two places. **Finishing a job asks what it changed** (`houseFacts` and `finishJob` in
+`lib/projects/finish.ts`): it offers each of the job's materials that a fixture or place doesn't
+already take, writes only what is ticked, and accepts only choices it offered. A like-for-like swap
+has nothing to ask, so it saves straight away. And **a room's or fixture's page shows its facts
+first, then History**, the finished jobs there (`lib/projects/jobs.ts`).
+
+What a job has cost comes from one place, `projectSpend` (`lib/projects/spend.ts`): an accepted quote
+and the payments logged against it count once.
+
+### When something comes due
+
+Home's Due list and the `coming_up` tool read `upkeepDue` and each job's `remind_after` (`remindersDue`). Upkeep
+with no reminder never appears there: its page still says when it usually happens. A season that passes with no reminder
+set moves on to the next one instead of reading as overdue, and Later (`snoozed_until`) puts a
+due one off.
 
 **Rules on every table:**
 - `property_id` on every table, and every domain call takes a `PropertyScope`. There is one property
   today, and the UI hides the property switcher until there are two.
-- Soft delete (`deleted_at`). "Recently deleted" restores places, systems, fixtures, parts, notes,
-  contacts, projects and series. There is no hard delete in the UI.
+- Soft delete (`deleted_at`). "Recently deleted" restores places, systems, fixtures, parts,
+  contacts, jobs, their updates and upkeep. There is no hard delete in the UI.
 - `created_by`/`updated_by` drive "Edited by Mom, 2 days ago". Edit forms send `updatedAt` for
   optimistic concurrency (`StaleWriteError`).
 - Every mutation writes an `audit_log` row in the same transaction. The source is `web`, `mcp` or
@@ -202,7 +229,7 @@ anyway, so that gains nothing.
   - **One Documents section:** every record page lists its paperless documents together
     (`documentsFor`, `components/DocumentsSection.tsx`): the ones linked one by one first, then the
     rest of what its tag or correspondent holds, each document once (a linked one keeps its Remove).
-    Fixtures, parts and notes follow no tag and list only linked documents. No paperless row shows
+    Fixtures and parts follow no tag and list only linked documents. No paperless row shows
     under Linked Items, which is left to Homebox, Home Assistant and pasted addresses.
   - **The house's tag:** `integrations.required_tags` (Settings → paperless, admin) lists tags every
     document must also have — for a paperless that also holds another home's papers. They are added

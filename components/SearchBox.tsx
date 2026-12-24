@@ -22,9 +22,9 @@ export function SearchBox({
         name="q"
         defaultValue={defaultValue}
         ref={focus ? focusUnlessTouch : undefined}
-        placeholder="Search everything"
+        placeholder="Bulb, filter, paint, room, company"
         aria-label="Search Everything"
-        className="h-12 w-full rounded-full border border-line bg-card pl-11 pr-4 text-[16px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
+        className="h-12 w-full rounded-card border border-line bg-card pl-11 pr-4 text-[16px] text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
       />
     </form>
   );

@@ -1,7 +1,6 @@
 /*
  * Systems as the family meets them: the fixture form picks the system as you
- * type, the fixture links to it, the system page leads with the shutoff, Home
- * has a tile for it, and the house guide groups the emergency card by it.
+ * type, the fixture links to it, the system page leads with the shutoff, and the house guide groups the emergency card by it.
  */
 
 import AxeBuilder from "@axe-core/playwright";
@@ -48,14 +47,13 @@ test("a shutoff lands in Water & plumbing, and the system hands it over", async 
   );
   expect(serious.map((v) => `${v.id} — ${v.nodes[0]?.target}`)).toEqual([]);
 
-  // The + menu on a system page starts a fixture already in it.
-  await page.getByRole("button", { name: "Add Something" }).click();
-  await page.getByRole("menuitem", { name: /Fixture/ }).click();
+  // Adding from a system's page starts a fixture already in it.
+  await page.locator('main a[href^="/fixtures/new?system="]').first().click();
   await expect(
     page.getByRole("combobox", { name: "System" }).locator("option:checked"),
   ).toHaveText("Water & plumbing");
 
-  await page.goto("/");
+  await page.goto("/systems");
   await expect(
     page.getByRole("link", {
       name: /Water & plumbing.*[0-9]+ fixtures?/,

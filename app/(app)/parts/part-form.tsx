@@ -30,7 +30,7 @@ import { UseFields } from "./use-fields";
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-4 border-t border-line pt-4 first-of-type:border-t-0 first-of-type:pt-0">
-      <legend className="float-left w-full text-sm font-semibold uppercase tracking-wide text-ink-3">
+      <legend className="float-left w-full text-[15px] font-semibold text-ink">
         {title}
       </legend>
       {children}

@@ -35,7 +35,7 @@ import {
   deleteSeries,
   getSeries,
   nextTitle,
-  seriesNotes,
+  seriesLessons,
 } from "../lib/projects/series";
 import { search } from "../lib/search/search";
 import { restore } from "../lib/trash/trash";
@@ -235,7 +235,7 @@ describe("series", () => {
         { seriesId: series.id },
         { name: "x", oneOff: true },
       ),
-    ).rejects.toThrow("Only a project");
+    ).rejects.toThrow("Only a job");
     // Extra units are tidied.
     const tidy = await updatePart(db, scope, member, part.id, {
       extraUnits: [" bale ", "Bale", "roll", ""],
@@ -435,25 +435,24 @@ describe("series", () => {
     });
 
     const p2 = await getProject(db, scope, y2.id);
-    expect(p2.lessons.map((l) => l.note.nextTime)).toEqual([
-      "Order one extra roll.",
-    ]);
+    expect(p2.lessons.map((l) => l.text)).toEqual(["Order one extra roll."]);
     expect((await getProject(db, scope, y1.id)).lessons).toEqual([]);
     expect(
-      (await seriesNotes(db, scope, series.id)).map((n) => n.note.title).sort(),
-    ).toEqual(["Bought straw", "Pine straw done"]);
+      (await seriesLessons(db, scope, series.id)).map((l) => l.title),
+    ).toEqual(["Pine straw done"]);
 
     const stale = p2.series!.updatedAt;
-    await appendLessonToHowTo(db, scope, member, note.id, stale);
+    const from = { jobId: y1.id, updateId: note.id };
+    await appendLessonToHowTo(db, scope, member, from, stale);
     expect((await getSeries(db, scope, series.id)).howTo).toBe(
       "Unroll along the stair edge first.\n\nOrder one extra roll.",
     );
     await expect(
-      appendLessonToHowTo(db, scope, member, note.id, stale),
+      appendLessonToHowTo(db, scope, member, from, stale),
     ).rejects.toBeInstanceOf(StaleWriteError);
-    await expect(
-      appendLessonToHowTo(db, scope, member, note.id),
-    ).rejects.toThrow("already in the instructions");
+    await expect(appendLessonToHowTo(db, scope, member, from)).rejects.toThrow(
+      "already in How We Do It",
+    );
   });
 
   it("makes a series from an existing project, leaving its one-offs behind", async () => {
@@ -490,7 +489,7 @@ describe("series", () => {
     expect((await getProject(db, scope, y.id)).diff?.differs).toBe(0);
     await expect(
       createSeriesFromProject(db, scope, member, y.id),
-    ).rejects.toThrow("already part of a series");
+    ).rejects.toThrow("already belongs to an upkeep");
 
     const next = await createProject(db, scope, member, {
       title: await nextTitle(db, scope, s),

@@ -11,15 +11,16 @@
  *   write                          rebuilds
  *   ─────────────────────────────  ─────────────────────────────────────────────
  *   place renamed / moved          it, every place under it, and every fixture,
- *                                  note and part-use place in that subtree
- *   fixture renamed / moved          it, its parts, its notes
- *   part renamed / fields changed  it, the fixtures and places that use it, its notes
+ *                                  job, update and part-use place in that subtree
+ *   fixture renamed / moved        it, its parts, the jobs and updates about it
+ *   part renamed / fields changed  it, the fixtures and places that use it, the
+ *                                  jobs that took it, its updates
  *   part use added / removed       the part, and the fixture or place it is used by
- *   contact renamed / trades        it, its notes
- *   project renamed                it, its notes
- *   material added / changed /     its project or series (their documents carry
+ *   contact renamed / trades       it, its jobs and updates
+ *   job renamed / finished         it, its updates
+ *   material added / changed /     its job or upkeep (their documents carry
  *     removed                        material names, so "pine straw" finds them)
- *   series renamed / how-to        it
+ *   upkeep renamed / how-to        it
  *   system renamed / deleted /     it, and every fixture in it
  *     restored
  *   fixture's system changed       the fixture (its own rebuild)
@@ -37,8 +38,10 @@ import {
   fixtures,
   logs,
   materials,
+  projectFixtures,
   projects,
   projectSeries,
+  projectSpaces,
   spaces,
   supplies,
   supplyUses,
@@ -280,7 +283,7 @@ export async function rebuildContact(exec: Executor, id: string) {
     .where(eq(contacts.id, id));
 }
 
-/* Material names are stored on the line (not read from the part), so a part rename needs no cascade here. */
+/* Material names are stored on the line, so a job still says what it took after the part is renamed. */
 async function materialNames(
   exec: Executor,
   owner: { projectId: string } | { seriesId: string },
@@ -303,13 +306,45 @@ export async function rebuildProject(exec: Executor, id: string) {
   const [row] = await exec.select().from(projects).where(eq(projects.id, id));
   if (!row) return;
   const names = await materialNames(exec, { projectId: id });
+  const parts = await exec
+    .select({ category: supplies.category, fields: supplies.fields })
+    .from(materials)
+    .innerJoin(supplies, eq(supplies.id, materials.supplyId))
+    .where(and(eq(materials.projectId, id), isNull(materials.deletedAt)));
+  for (const p of parts) names.push(...fieldText(p.category, p.fields));
+  const about = await exec
+    .select({ name: fixtures.name, spaceId: fixtures.spaceId })
+    .from(projectFixtures)
+    .innerJoin(fixtures, eq(fixtures.id, projectFixtures.fixtureId))
+    .where(eq(projectFixtures.projectId, id));
+  names.push(...about.map((f) => f.name));
+  const places = await exec
+    .select({ id: projectSpaces.spaceId })
+    .from(projectSpaces)
+    .where(eq(projectSpaces.projectId, id));
+  for (const spaceId of new Set([
+    ...places.map((p) => p.id),
+    ...about.flatMap((f) => (f.spaceId ? [f.spaceId] : [])),
+  ]))
+    for (const p of await spacePath(exec, spaceId)) names.push(p.name);
+  if (row.contactId) {
+    const [c] = await exec
+      .select({ name: contacts.name, company: contacts.company })
+      .from(contacts)
+      .where(eq(contacts.id, row.contactId));
+    if (c) names.push(c.name, c.company);
+  }
   await exec
     .update(projects)
     .set({
       searchDoc: vector({
         a: [row.title],
-        b: [row.status.replace("_", " "), ...names],
-        c: [row.summary],
+        b: [row.status.replace("_", " "), ...new Set(names)],
+        c: [
+          row.summary,
+          row.nextTime,
+          ...row.houseChanges.flatMap((h) => [h.was, h.now]),
+        ],
       }),
     } as never)
     .where(eq(projects.id, id));
@@ -347,6 +382,42 @@ async function each(ids: string[], fn: (id: string) => Promise<void>) {
   for (const id of new Set(ids)) await fn(id);
 }
 
+/* The jobs about these places, fixtures or part, through whichever table names them. */
+async function rebuildJobsAbout(
+  exec: Executor,
+  about: { spaceIds?: string[]; fixtureIds?: string[]; supplyId?: string },
+) {
+  const ids: string[] = [];
+  if (about.spaceIds?.length)
+    ids.push(
+      ...(
+        await exec
+          .select({ id: projectSpaces.projectId })
+          .from(projectSpaces)
+          .where(inArray(projectSpaces.spaceId, about.spaceIds))
+      ).map((r) => r.id),
+    );
+  if (about.fixtureIds?.length)
+    ids.push(
+      ...(
+        await exec
+          .select({ id: projectFixtures.projectId })
+          .from(projectFixtures)
+          .where(inArray(projectFixtures.fixtureId, about.fixtureIds))
+      ).map((r) => r.id),
+    );
+  if (about.supplyId)
+    ids.push(
+      ...(
+        await exec
+          .select({ id: materials.projectId })
+          .from(materials)
+          .where(eq(materials.supplyId, about.supplyId))
+      ).flatMap((r) => (r.id ? [r.id] : [])),
+    );
+  await each(ids, (id) => rebuildProject(exec, id));
+}
+
 /** A place was renamed or moved. */
 export async function cascadeSpace(exec: Executor, spaceId: string) {
   const ids = await subtreeIds(exec, spaceId);
@@ -359,6 +430,7 @@ export async function cascadeSpace(exec: Executor, spaceId: string) {
       .where(inArray(fixtures.spaceId, ids))
   ).map((t) => t.id);
   await each(fixtureIds, (id) => rebuildFixture(exec, id));
+  await rebuildJobsAbout(exec, { spaceIds: ids, fixtureIds });
   const notes = await exec
     .select({ id: logs.id })
     .from(logs)
@@ -391,6 +463,7 @@ export async function cascadeSpace(exec: Executor, spaceId: string) {
 /** A fixture was renamed or moved. */
 export async function cascadeFixture(exec: Executor, fixtureId: string) {
   await rebuildFixture(exec, fixtureId);
+  await rebuildJobsAbout(exec, { fixtureIds: [fixtureId] });
   const parts = await exec
     .select({ id: supplyUses.supplyId })
     .from(supplyUses)
@@ -412,6 +485,7 @@ export async function cascadeFixture(exec: Executor, fixtureId: string) {
 /** A part was renamed or its fields changed. */
 export async function cascadeSupply(exec: Executor, supplyId: string) {
   await rebuildSupply(exec, supplyId);
+  await rebuildJobsAbout(exec, { supplyId });
   const uses = await exec
     .select({ fixtureId: supplyUses.fixtureId, spaceId: supplyUses.spaceId })
     .from(supplyUses)
@@ -446,6 +520,14 @@ export async function cascadeUse(
 
 export async function cascadeContact(exec: Executor, contactId: string) {
   await rebuildContact(exec, contactId);
+  const jobs = await exec
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.contactId, contactId));
+  await each(
+    jobs.map((j) => j.id),
+    (id) => rebuildProject(exec, id),
+  );
   const notes = await exec
     .select({ id: logs.id })
     .from(logs)

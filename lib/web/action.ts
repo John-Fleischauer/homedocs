@@ -25,6 +25,8 @@ export type ActionResult = {
   ok?: boolean;
   id?: string;
   message?: string;
+  /** Where to go next, when only the server knows. */
+  to?: string;
 };
 
 export const FAILED = "Something went wrong. Try again.";
